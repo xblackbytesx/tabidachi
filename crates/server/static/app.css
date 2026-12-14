@@ -1259,6 +1259,7 @@
   .route-head h2 { margin: 0; }
   .route-totals { margin: var(--space-3xs) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-2xs); align-items: baseline; }
   .fit { font-size: var(--step--1); color: var(--text-muted); }
+  .fit-ok { color: var(--text-muted); }
   .fit-off { color: var(--sunrise); font-weight: var(--weight-medium); }
   .brief-lines {
     margin: 0;
@@ -1292,7 +1293,12 @@
     border-radius: var(--radius-l);
     background: var(--surface);
   }
-  .route-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs); }
+  .route-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2xs) var(--space-xs); }
+  .route-row-main > .nights-step { grid-column: 2; }
+  @media (min-width: 40rem) {
+    .route-row-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .route-row-main > .nights-step { grid-column: auto; }
+  }
   .route-num {
     display: inline-grid;
     place-items: center;
@@ -1305,11 +1311,12 @@
   }
   .route-text { min-inline-size: 0; }
   .route-text > p { margin: 0; }
+  .route-text .icon { display: inline-block; vertical-align: -0.3em; margin-inline-end: var(--space-3xs); }
   .route-name { font-weight: var(--weight-bold); overflow-wrap: anywhere; }
   .route-name a { text-decoration: none; }
   .route-name a:hover { text-decoration: underline; }
   .nights-step { display: flex; align-items: center; gap: var(--space-3xs); margin: 0; }
-  .nights-count { min-inline-size: 4.5rem; text-align: center; font-size: var(--step--1); font-weight: var(--weight-medium); }
+  .nights-count { min-inline-size: 4.5rem; text-align: center; white-space: nowrap; font-size: var(--step--1); font-weight: var(--weight-medium); }
   .nights-step .icon-button:disabled { opacity: 0.35; cursor: not-allowed; }
   .route-tools { display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-3xs); }
   .route-tools form { margin: 0; }
@@ -1322,6 +1329,7 @@
     background: color-mix(in oklab, var(--sunrise) 6%, var(--surface));
   }
   .route-mark > p { margin: 0; }
+  .route-mark .ghost-what { display: inline-flex; align-items: center; gap: var(--space-3xs); }
   .route-ghost {
     border: 1.5px dashed color-mix(in oklab, var(--sunrise) 70%, var(--line));
     background: color-mix(in oklab, var(--sunrise) 4%, var(--canvas));

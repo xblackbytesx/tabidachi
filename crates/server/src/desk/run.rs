@@ -399,7 +399,6 @@ pub fn anchor(trip: &Trip, places: &HashMap<Uuid, PlaceBrief>, stop: Uuid) -> Op
     tabidachi_core::agent::context::anchor(trip, places, stop)
 }
 
-
 async fn save_transcript(st: &AppState, run: Uuid, t: &Transcript) {
     let text = serde_json::to_string(t).unwrap_or_default();
     let sealed = st.secrets.seal(&text, &aad(run));

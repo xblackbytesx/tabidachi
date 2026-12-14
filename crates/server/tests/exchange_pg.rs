@@ -183,6 +183,17 @@ async fn share_links_show_what_they_name_to_anyone_until_revoked() {
     let a = upload(&app, &s, "file", KANSAI).await;
     let trip_url = post(&app, a.location().unwrap(), &[], Some(&s), false).await.location().unwrap().to_string();
 
+    // A brief: planning material, never on a link.
+    let a = post(
+        &app,
+        &format!("{trip_url}/brief"),
+        &[("where", "Kansai"), ("notes", "Mira hates crowds")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+
     // Two links: one showing booking references, one showing nothing.
     let a = post(&app, &format!("{trip_url}/share"), &[("name", "Mira"), ("class_booking_refs", "on")], Some(&s), true)
         .await;
@@ -204,6 +215,11 @@ async fn share_links_show_what_they_name_to_anyone_until_revoked() {
     assert!(v.body.contains("4021-338-1170"), "its class, in the clear");
     assert!(!v.body.contains("KL867"), "flight numbers are not its class");
     assert!(v.body.contains("Phrasebook") && v.body.contains("konnichiwa"));
+    assert!(!v.body.contains("hates crowds"), "no brief on a link");
+    let token = mira.trim_start_matches("/s/");
+    let doc = get(&app, &format!("/api/v1/share/{token}"), None).await;
+    assert_eq!(doc.status, StatusCode::OK, "{}", doc.body);
+    assert!(doc.body.contains("Fushimi Inari") && !doc.body.contains("hates crowds"), "no brief in the document");
     for edit in ["class=\"quick-add\"", "hx-post", "Delete trip", "/export", "side-nav"] {
         assert!(!v.body.contains(edit), "no {edit} on a shared trip");
     }

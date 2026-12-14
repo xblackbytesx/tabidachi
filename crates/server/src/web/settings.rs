@@ -68,12 +68,11 @@ async fn render_with(
     home_q: Option<String>,
 ) -> Page {
     let a = &user.account;
-    let home: Option<(String, String)> = sqlx::query_as(
-        "SELECT p.name, p.area FROM users u JOIN places p ON p.id = u.home WHERE u.id = $1",
-    )
-    .bind(a.id)
-    .fetch_optional(&st.pool)
-    .await?;
+    let home: Option<(String, String)> =
+        sqlx::query_as("SELECT p.name, p.area FROM users u JOIN places p ON p.id = u.home WHERE u.id = $1")
+            .bind(a.id)
+            .fetch_optional(&st.pool)
+            .await?;
     let home_q = home_q.map(|q| q.trim().chars().take(200).collect::<String>()).filter(|q| !q.is_empty());
     let home_hits = match (&home_q, &st.geo) {
         (Some(q), Some(geo)) => geo.search(q, None).await.map_err(|e| Error::bad(format!("Sorry: {e}.")))?,

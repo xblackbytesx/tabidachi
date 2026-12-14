@@ -20,6 +20,9 @@ This is Tabidachi 2, a rewrite in Rust and HTMX.
 - **The agent desk**: bring an OpenAI-compatible model or a Hermes agent,
   ask about a stop or a day, and place the ideas and changes it proposes.
   It never edits the itinerary itself.
+- **Planning from nothing**: start with a brief ("Japan, about 9 nights,
+  April"), let an agent suggest a route on the Route tab, and accept the
+  stops you want.
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Coming
 from Tabidachi 1: [docs/moving-from-v1.md](docs/moving-from-v1.md). Every

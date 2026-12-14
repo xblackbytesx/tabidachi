@@ -171,7 +171,13 @@ mod tests {
         assert_eq!(b.party(), "2 adults and children of 7 and 17");
         assert_eq!(
             b.lines(),
-            vec!["Where: Japan and Seoul", "How long: about 16 nights", "When: April", "Who: 2 adults and children of 7 and 17", "Must see: Nara"]
+            vec![
+                "Where: Japan and Seoul",
+                "How long: about 16 nights",
+                "When: April",
+                "Who: 2 adults and children of 7 and 17",
+                "Must see: Nara"
+            ]
         );
         let r = Brief { nights: None, nights_max: Some(10), ..Brief::default() }.cleaned();
         assert_eq!((r.nights, r.nights_max), (Some(10), None));

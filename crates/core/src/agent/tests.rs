@@ -443,7 +443,12 @@ fn a_blank_trip_gets_a_route() {
     let trip = Trip {
         id: Id::from_u128(9),
         title: "Japan".into(),
-        brief: crate::brief::Brief { place: "Japan".into(), nights: Some(14), when: "April".into(), ..Default::default() },
+        brief: crate::brief::Brief {
+            place: "Japan".into(),
+            nights: Some(14),
+            when: "April".into(),
+            ..Default::default()
+        },
         ..Trip::default()
     };
     let places = HashMap::new();
@@ -465,7 +470,8 @@ fn a_blank_trip_gets_a_route() {
     ]))
     .unwrap();
     let (mut ids, zone_ok) = plan_env();
-    let (good, bad) = proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
+    let (good, bad) =
+        proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
     assert!(bad.is_empty(), "{bad:?}");
     assert_eq!(good[2].needs, vec![0]);
     let mut t = trip.clone();

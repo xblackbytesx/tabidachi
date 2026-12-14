@@ -11,11 +11,11 @@ mod desk;
 mod exchange;
 mod extras;
 mod pages;
+pub mod route;
 pub mod session;
 mod settings;
 mod share;
 pub(crate) mod trip;
-pub mod route;
 pub mod tripview;
 
 use std::net::{IpAddr, SocketAddr};

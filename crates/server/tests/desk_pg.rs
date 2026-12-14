@@ -97,7 +97,8 @@ async fn model(State(seen): State<Seen>, body: String) -> axum::response::Respon
                 "propose_changes",
                 &json!({"summary": "A tighter route", "changes": [
                     {"op": "set_nights", "stop": "s2", "nights": 1},
-                    {"op": "remove_stop", "stop": "s2"}
+                    {"op": "remove_stop", "stop": "s2"},
+                    {"op": "move_stop", "stop": "s2", "after": "start"}
                 ]}),
             ));
         }
@@ -665,7 +666,8 @@ async fn a_route_from_a_brief() {
     assert_eq!(a.status, StatusCode::SEE_OTHER, "{}", a.body);
 
     // A trip from nothing: a brief, no stops, opened on Route.
-    let a = post(&app, "/trips/blank", &[("where", "Japan"), ("nights", "9"), ("when", "April")], Some(&s), false).await;
+    let a =
+        post(&app, "/trips/blank", &[("where", "Japan"), ("nights", "9"), ("when", "April")], Some(&s), false).await;
     let to = a.location().unwrap().to_string();
     assert!(to.ends_with("?view=route"), "{to}");
     let trip = to.trim_start_matches("/trips/").trim_end_matches("?view=route").to_string();
@@ -673,7 +675,11 @@ async fn a_route_from_a_brief() {
     assert!(page.body.contains("data-tab=\"route\"") && page.body.contains("No stops yet"), "{}", page.body);
     assert!(page.body.contains("Where: Japan") && page.body.contains("Suggest a route"));
     let panel = get(&app, &format!("/trips/{trip}?ask=route"), Some(&s)).await;
-    assert!(panel.body.contains("Suggest a route") && panel.body.contains("Add a base for day trips"), "{}", panel.body);
+    assert!(
+        panel.body.contains("Suggest a route") && panel.body.contains("Add a base for day trips"),
+        "{}",
+        panel.body
+    );
 
     // An agent suggests a route: two new stops, one resized, one refused.
     let a = post(&app, &format!("/trips/{trip}/ask"), &[("focus", "route"), ("words", "ROUTE BLANK")], Some(&s), true)
@@ -711,7 +717,11 @@ async fn a_route_from_a_brief() {
     let a = post_on(&app, &format!("/trips/{trip}/stops/{tokyo}/nights"), &[("nights", "4")], &s, "route").await;
     assert!(a.body.contains("2 stops · 8 nights") && a.body.contains("Fits the brief: about 9 nights"), "{}", a.body);
     let a = post_on(&app, &format!("/trips/{trip}/stops/{tokyo}/nights"), &[("nights", "3")], &s, "route").await;
-    assert!(a.body.contains("2 stops · 7 nights") && a.body.contains("The brief asks for about 9 nights"), "{}", a.body);
+    assert!(
+        a.body.contains("2 stops · 7 nights") && a.body.contains("The brief asks for about 9 nights"),
+        "{}",
+        a.body
+    );
 
     // The brief from its sheet; never on a share link's document.
     let a = post_on(
@@ -722,7 +732,11 @@ async fn a_route_from_a_brief() {
         "route",
     )
     .await;
-    assert!(a.body.contains("Saved the brief") && a.body.contains("Who: 2 adults and children of 7 and 11"), "{}", a.body);
+    assert!(
+        a.body.contains("Saved the brief") && a.body.contains("Who: 2 adults and children of 7 and 11"),
+        "{}",
+        a.body
+    );
     let brief: Value = sqlx::query_scalar("SELECT brief FROM trips WHERE id = $1")
         .bind(Uuid::parse_str(&trip).unwrap())
         .fetch_one(&db.pool)
@@ -730,15 +744,24 @@ async fn a_route_from_a_brief() {
         .unwrap();
     assert_eq!(brief["must_see"], json!(["Nara", "Naoshima"]));
 
-    // On a trip with plans: a resize that would drop a day with plans shows
-    // as no longer possible, and removing a stop with plans is refused.
+    // On a trip with plans: a resize that would drop a day with plans and
+    // removing a stop with plans are refused; the move is proposed.
     let kansai = import(&app, &s).await;
-    let a = post(&app, &format!("/trips/{kansai}/ask"), &[("focus", "route"), ("words", "ROUTE TIGHTER")], Some(&s), true)
-        .await;
+    let a =
+        post(&app, &format!("/trips/{kansai}/ask"), &[("focus", "route"), ("words", "ROUTE TIGHTER")], Some(&s), true)
+            .await;
     assert_eq!(a.status, StatusCode::OK, "{}", a.body);
     assert_eq!(settled(&db, last_run(&db).await).await, "done");
     let page = get(&app, &format!("/trips/{kansai}?view=route"), Some(&s)).await;
-    assert!(page.body.contains("No longer possible"), "{}", page.body);
-    assert!(page.body.contains("the traveler removes stops with plans"), "{}", page.body);
+    assert!(
+        page.body.contains("Move Osaka to the start") && page.body.contains("2 it proposed could not be used"),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains("still has") && page.body.contains("the traveler removes stops with plans"),
+        "{}",
+        page.body
+    );
     db.drop().await;
 }

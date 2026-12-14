@@ -657,7 +657,8 @@ pub async fn save_head(
     Path(id): Path<Uuid>,
     Form(f): Form<HeadForm>,
 ) -> Page {
-    let op = Op::SetTrip { title: Some(f.title.clone()), start_date: Some(date_field(&f.start)?), brief: None, home: None };
+    let op =
+        Op::SetTrip { title: Some(f.title.clone()), start_date: Some(date_field(&f.start)?), brief: None, home: None };
     apply(&st, user.account.id, id, with_version(Batch::op(op), id, &f.v)).await?;
     answer(&st, &headers, user.account.id, id, After { head: true, ..After::default() }).await
 }
@@ -747,10 +748,8 @@ pub async fn create_blank(
 ) -> Page {
     let brief = f.brief()?;
     let title = if brief.place.trim().is_empty() { "A new trip".to_string() } else { brief.place.trim().to_string() };
-    let home: Option<Uuid> = sqlx::query_scalar("SELECT home FROM users WHERE id = $1")
-        .bind(user.account.id)
-        .fetch_one(&st.pool)
-        .await?;
+    let home: Option<Uuid> =
+        sqlx::query_scalar("SELECT home FROM users WHERE id = $1").bind(user.account.id).fetch_one(&st.pool).await?;
     let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: Some(home) };
     let id = trips::create(&st.pool, &st.secrets, user.account.id, &title, None, op).await?;
     let to = format!("/trips/{id}?view=route");

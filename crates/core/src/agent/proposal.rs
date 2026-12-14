@@ -216,7 +216,10 @@ impl Change {
 
     /// Whether it changes the route (shown on the Route view).
     pub fn is_route(&self) -> bool {
-        matches!(self, Change::AddStop { .. } | Change::SetNights { .. } | Change::MoveStop { .. } | Change::RemoveStop { .. })
+        matches!(
+            self,
+            Change::AddStop { .. } | Change::SetNights { .. } | Change::MoveStop { .. } | Change::RemoveStop { .. }
+        )
     }
 }
 
@@ -234,9 +237,9 @@ pub struct Planned {
 impl Planned {
     /// Whether it changes the route rather than a day.
     pub fn is_route(&self) -> bool {
-        self.ops.iter().any(|o| {
-            matches!(o, Op::AddStop { .. } | Op::SetStop { .. } | Op::MoveStop { .. } | Op::RemoveStop { .. })
-        })
+        self.ops
+            .iter()
+            .any(|o| matches!(o, Op::AddStop { .. } | Op::SetStop { .. } | Op::MoveStop { .. } | Op::RemoveStop { .. }))
     }
 }
 
@@ -441,7 +444,11 @@ fn plan(
     // A stop: one of the context's, or one this proposal adds.
     let stop_id = |h: &str| -> Result<(Id, Option<usize>), String> {
         if let Some(id) = ctx.handles.get(h, Node::Stop) {
-            return trip.stop(id).filter(|s| !s.deleted).map(|_| (id, None)).ok_or_else(|| format!("{h} is no longer there."));
+            return trip
+                .stop(id)
+                .filter(|s| !s.deleted)
+                .map(|_| (id, None))
+                .ok_or_else(|| format!("{h} is no longer there."));
         }
         let key = h.trim().trim_start_matches('#').to_ascii_lowercase();
         match new.get(&key) {
@@ -542,7 +549,11 @@ fn plan(
             if patch == (ItemPatch { id, ..ItemPatch::default() }) {
                 return Err(format!("The edit of {ph} changes nothing."));
             }
-            Ok(Planned { text: format!("Change \"{}\"", title_of(id)), ops: vec![Op::SetItem(patch)], needs: Vec::new() })
+            Ok(Planned {
+                text: format!("Change \"{}\"", title_of(id)),
+                ops: vec![Op::SetItem(patch)],
+                needs: Vec::new(),
+            })
         }
         Change::MovePlan { plan: ph, day: dh, after } => {
             let id = plan_id(ph)?;
@@ -559,7 +570,11 @@ fn plan(
         }
         Change::RemovePlan { plan: ph } => {
             let id = plan_id(ph)?;
-            Ok(Planned { text: format!("Remove \"{}\"", title_of(id)), ops: vec![Op::RemoveItem { id }], needs: Vec::new() })
+            Ok(Planned {
+                text: format!("Remove \"{}\"", title_of(id)),
+                ops: vec![Op::RemoveItem { id }],
+                needs: Vec::new(),
+            })
         }
         Change::SetDay { day: dh, label, notes } => {
             let d = day(dh)?;
@@ -603,7 +618,14 @@ fn plan(
                 Some(a) => {
                     let (prev, dep) = stop_id(a)?;
                     (
-                        vec![Op::AddStop { id, name: name.clone(), place, nights: *nights, tz: None, after: Some(prev) }],
+                        vec![Op::AddStop {
+                            id,
+                            name: name.clone(),
+                            place,
+                            nights: *nights,
+                            tz: None,
+                            after: Some(prev),
+                        }],
                         dep,
                         format!(" after {}", stop_name(prev)),
                     )
@@ -671,7 +693,11 @@ fn plan(
                     if n == 1 { "" } else { "s" }
                 ));
             }
-            Ok(Planned { text: format!("Remove {}", stop_name(id)), ops: vec![Op::RemoveStop { id }], needs: needs(&[dep]) })
+            Ok(Planned {
+                text: format!("Remove {}", stop_name(id)),
+                ops: vec![Op::RemoveStop { id }],
+                needs: needs(&[dep]),
+            })
         }
     }
 }

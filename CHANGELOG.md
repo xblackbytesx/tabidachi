@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.1.0 (unreleased)
+
+### Planning from nothing
+
+- Start a trip with only a rough idea ("Japan, about 9 nights, April"):
+  it opens with no stops on the new Route tab, and an agent suggests a
+  route as dashed stops you accept one by one or all at once.
+- The trip brief: where, how long, when, who (adults and children's
+  ages), must see, rather not, notes. Agents read it; share links never
+  show it.
+- The Route tab: stops in order with nights minus and plus, move,
+  add after, remove with Undo; totals against the brief; straight-line
+  distances; a route map from home and back.
+- Home: set in Settings as the default for new trips, or per trip.
+  Agents are told only the town.
+- Agents can propose route changes: add a stop, change nights, move or
+  remove a stop. Booked stays and days with plans stay as they are.
+- New route presets in the Ask sheet: "Suggest a route", "Is this route
+  realistic?", "Fewer hotel changes", "Fit it into the brief's nights",
+  "Add a base for day trips".
+
 ## 2.0.0 (unreleased)
 
 Tabidachi 2: a rewrite in Rust and HTMX with its own database. Moving

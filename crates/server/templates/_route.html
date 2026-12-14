@@ -43,7 +43,7 @@
 
   {% if t.route.rows.is_empty() %}
   <div class="route-empty">
-    <p><strong>No stops yet.</strong> Add the first one below, or let an agent suggest a route from the brief; you accept each stop or not.</p>
+    <p>Add the first stop below, or let an agent suggest a route from the brief; you accept each stop or not.</p>
     <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Suggest a route</a>
   </div>
   {% endif %}
@@ -136,7 +136,7 @@
       </form>
     </details>
     {% if let Some(f) = t.route.home_field %}
-    <details class="edit route-home-edit">
+    <details class="edit">
       <summary class="quiet-button">{% call icons::icon("home") %}{% endcall %}Home for this trip</summary>
       <p class="hint">Where this trip starts and ends. New trips take it from Settings. Agents are told only the town.</p>
       {% call places::field(f) %}{% endcall %}

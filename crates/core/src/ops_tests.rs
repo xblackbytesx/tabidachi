@@ -252,8 +252,13 @@ fn transit_starts_when_it_leaves() {
 #[test]
 fn input_is_checked() {
     let mut trip = blank();
-    assert!(run(&mut trip, Op::SetTrip { title: Some("  ".into()), start_date: None, brief: None, home: None }).is_err());
-    assert!(run(&mut trip, Op::SetTrip { title: Some("x".repeat(201)), start_date: None, brief: None, home: None }).is_err());
+    assert!(
+        run(&mut trip, Op::SetTrip { title: Some("  ".into()), start_date: None, brief: None, home: None }).is_err()
+    );
+    assert!(
+        run(&mut trip, Op::SetTrip { title: Some("x".repeat(201)), start_date: None, brief: None, home: None })
+            .is_err()
+    );
     let id = Uuid::new_v4();
     let big = Op::AddStop { id, name: "Moon".into(), place: None, nights: 366, tz: None, after: None };
     assert!(run(&mut trip, big).is_err());
@@ -289,7 +294,10 @@ fn all_or_nothing() {
     let mut new_id = Uuid::new_v4;
     let zone_ok = |_: &str| true;
     let mut env = Env { new_id: &mut new_id, zone_ok: &zone_ok };
-    let ops = [Op::SetTrip { title: Some("Changed".into()), start_date: None, brief: None, home: None }, Op::RemoveItem { id: Uuid::new_v4() }];
+    let ops = [
+        Op::SetTrip { title: Some("Changed".into()), start_date: None, brief: None, home: None },
+        Op::RemoveItem { id: Uuid::new_v4() },
+    ];
     assert!(apply_all(&mut trip, &ops, &mut env).is_err());
     assert_eq!(trip.title, "Japan");
 }

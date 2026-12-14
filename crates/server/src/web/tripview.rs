@@ -619,8 +619,11 @@ pub fn build(x: &Inputs) -> TripView {
         };
         day_choices.push((d.id, label));
     }
-    let route_view =
-        super::route::build(x, &stops, rgb(&stops.first().map_or_else(|| accent_at(0).to_string(), |s| s.accent.clone())));
+    let route_view = super::route::build(
+        x,
+        &stops,
+        rgb(&stops.first().map_or_else(|| accent_at(0).to_string(), |s| s.accent.clone())),
+    );
     TripView {
         tab: if route.is_empty() { "route" } else { "days" },
         route: route_view,

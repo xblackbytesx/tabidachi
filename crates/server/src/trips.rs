@@ -598,11 +598,10 @@ fn time(v: Option<jiff_sqlx::Time>) -> Option<Time> {
 /// The whole trip, removed stops and plans included (for Undo). None
 /// when it does not exist; callers check the owner first.
 pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<Trip>, sqlx::Error> {
-    let Some(row) =
-        sqlx::query("SELECT title, start_date, brief, home FROM trips WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&mut *conn)
-            .await?
+    let Some(row) = sqlx::query("SELECT title, start_date, brief, home FROM trips WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
     else {
         return Ok(None);
     };

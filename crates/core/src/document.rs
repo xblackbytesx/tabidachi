@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
 
-use crate::build::{Builder, Built, LineKind, NewPlace, NewPrivate, Report, locate};
 use crate::brief::Brief;
+use crate::build::{Builder, Built, LineKind, NewPlace, NewPrivate, Report, locate};
 use crate::extras::Phrasebook;
 use crate::ops::{Env, ItemPatch, Op, Refused};
 use crate::private::{Class, Owner};
@@ -236,7 +236,12 @@ impl Document {
         }
         let mut b = Builder::new(trip_id, env);
         let mut report = Report::default();
-        b.op(Op::SetTrip { title: Some(self.title.clone()), start_date: Some(self.start_date), brief: None, home: None })?;
+        b.op(Op::SetTrip {
+            title: Some(self.title.clone()),
+            start_date: Some(self.start_date),
+            brief: None,
+            home: None,
+        })?;
 
         let mut place_ids: HashMap<Id, Id> = HashMap::new();
         let mut places = Vec::new();
@@ -495,8 +500,13 @@ mod tests {
         let kyoto = b.id();
         let place = b.id();
         let t = |s: &str| Some(s.parse::<Time>().unwrap());
-        b.op(Op::SetTrip { title: Some("Kansai".into()), start_date: Some(Some("2027-04-01".parse().unwrap())), brief: None, home: None })
-            .unwrap();
+        b.op(Op::SetTrip {
+            title: Some("Kansai".into()),
+            start_date: Some(Some("2027-04-01".parse().unwrap())),
+            brief: None,
+            home: None,
+        })
+        .unwrap();
         b.op(Op::AddStop {
             id: kyoto,
             name: "Kyoto".into(),

@@ -26,8 +26,12 @@ added on approval) built 2026-12-14, see "Milestone 4 (built)"; its exit
 criteria (the owner's llama-swap and a cloud agent on a real trip) are
 the owner's to run. Release 2.0.0 prepared 2026-12-14 (see "Release
 2.0.0 prep"); the tag is the owner's. Milestone 5 (planning from
-nothing): plan approved 2026-12-14 with every choice as recommended, being
-built (see "Milestone 5 plan").**
+nothing) built 2026-12-14, see "Milestone 5 (built)"; its exit criteria
+(the owner's local and cloud agents on a blank trip) are the owner's to
+run. 2026-12-14: the owner chose a polish pass on what exists before new
+features; confirmations and MCP moved to milestone 7, their plan kept
+unanswered. The milestone 6 (polish) plan is drafted from a review of
+every page, waiting for the owner's two choices.**
 
 ## Why a second version
 
@@ -345,9 +349,12 @@ stylesheet rules.
    and the Ideas board, the tools.
 5. **Planning from nothing**: traveler profile, trip brief, the Sketch
    view (route and nights as a proposal), ghost item changes.
-6. **Confirmations and MCP**: paste or drop a booking confirmation; the
-   MCP server for external agents.
-7. **Travel**: today view, offline friendly share view, maps polish.
+6. **Polish** (chosen 2026-12-14 by the owner: finish and smooth what
+   milestones 1 to 5 built before adding features).
+7. **Confirmations and MCP** (moved from 6 on 2026-12-14; plan drafted,
+   choices unanswered): paste or drop a booking confirmation; the MCP
+   server for external agents.
+8. **Travel**: today view, offline friendly share view, maps polish.
 
 ## Settled answers (2026-12-14)
 
@@ -640,6 +647,78 @@ of the release workflow for a `ci-test` image to try on a staging
 instance, CI's `cargo deny`, the exit criteria of milestones 2-4, and the
 CHANGELOG's date.
 
+## Milestone 5 (built 2026-12-14)
+
+All six steps of the plan below are built; where the code differs from
+the plan, the differences are listed here and the plan is kept as written.
+
+What exists:
+
+- **Core**: `brief::Brief` (where, nights or a range, when, adults,
+  children's ages, must see, avoid, notes; `cleaned()` caps and dedupes,
+  `fits()` allows a range or about N within 10% or one night);
+  `Trip.brief` and `Trip.home`; `SetTrip` sets both (journaled); the
+  route changes `add_stop`, `set_nights`, `move_stop`, `remove_stop` in
+  `agent::proposal`, with `n1`, `n2` handles for added stops and
+  `Planned.needs` (the positions of the adds a change uses);
+  `Focus::Route`; `agent::km` and `km_text` (straight line, rounded the
+  way people say it); `context::anchor` (a stop's stay, else its place,
+  else the median of its plans' places) shared with the server.
+- **Context**: the brief after the trip line, home as its town only,
+  "no stops yet" for an empty route, each stop with its plan count and
+  the distance from the previous stop (or from home).
+- **Store** (`0006_brief.sql`): `trips.brief`, `trips.home`,
+  `users.home`, and `route` added to `agent_runs.focus_kind`.
+- **Web**: Route and Days tabs (`?view=route|days`); a trip with no
+  stops opens on Route. The Route tab: totals against the brief, the
+  brief's lines, the route map (home, numbered stops, lines, home), the
+  stops with nights minus and plus, Earlier, Later, Add after, Remove
+  (with Undo), and home for the trip. The brief sheet. Home in Settings.
+  "Not sure where yet? Plan it with an agent" on the trips list.
+  Route proposals as dashed stops and marks; Days shows a bar pointing
+  to Route.
+- **Tests**: core (route changes with handles, dependencies and
+  refusals; a blank trip gets a route; briefs and a street-level home in
+  the no-UUID and no-excluded-value sweep over every focus), server (a
+  route from a brief end to end against the stand-in model, the brief
+  never on a share link or its document).
+
+Differences from the plan:
+
+- **The brief opens from the Route tab** ("Write a brief" / "The
+  brief"), not from the trip head; the head already has six actions.
+- **Totals read "3 stops · 10 nights"** with "Fits the brief: about 9
+  nights." or "The brief asks for about 9 nights." beside them, rather
+  than "13 of about 14 nights".
+- **A change that would drop a day with plans is refused when it is
+  proposed**: the proposal is checked against a working copy with the
+  applier, so the applier's reason ("still has plans") is listed under
+  "could not be used". A change that stops fitting later (the trip
+  changed after the proposal) shows "No longer possible" on its mark.
+  Both meet the exit criterion's intent: never applied.
+- **A new stop's place** is looked up by name without a viewbox, and the
+  match nearest the route (or home) is kept; a stop can be far from its
+  neighbors, so there is no distance fence as for plans. Its time zone
+  comes from the place.
+- **Home reaches agents as its town only** (the place's area, else its
+  name), not area and country; its position only to about 10 km, for
+  distances.
+- **Share links leave out home too**, not only the brief.
+- **The trip document's field is `home_place`**: `home` was already the
+  way-home day.
+- **Proposed nights are capped at 60 per stop** (`MAX_STOP_NIGHTS`).
+- **The tab an answer re-renders** comes from a `tabidachi-tab` header
+  the itinerary sends (`hx-headers`), else the page's address, else
+  Route for a trip without stops.
+- **A tripwire-stopped `add_stop`** keeps its place in the list as a
+  nameless stand-in, so the agent's `n2` still means its second add.
+- **Settings home search** is a plain form (a page load), not HTMX.
+
+Not verified here: the route map image (maps and place search need https
+services the sandbox check does not reach); new stops' place and time
+zone lookups against real Nominatim; a real model or Hermes agent on a
+route ask.
+
 ## Milestone 4 (built 2026-12-14)
 
 All eight steps of the plan below are built; where the code differs from
@@ -760,6 +839,321 @@ external). Rules a test enforces are listed under Milestone 1.
 - **Shell**: sidebar from 48rem (brand, Trips, Admin group, the account
   with avatar and sign out), a bottom tab bar below; `#main` scrolls on
   its own.
+
+## Milestone 6 plan: polish (drafted 2026-12-14, waiting for the owner)
+
+**Goal.** Smooth what milestones 1 to 5 built before adding features. No
+new tables and no new dependencies. Every finding below comes from a
+walk through every page and sheet at 390 and 1440 px in both themes
+(2026-12-14, the Kansai fixture plus one agent ask against the stand-in).
+That walk found no overflow, console error or CSP violation; what it
+found is layout, wording and flow.
+
+**Done when:** the owner uses a real trip for a while on the phone and
+the computer and the list below is closed, or each open item has a
+reason here.
+
+### Findings
+
+Layout (the shared design system, fixed once for every page):
+
+1. **Fields side by side do not line up** when one has a hint ("From
+   optional", "Up to optional", "Children's ages optional"): the hint
+   pushes its input down. Start forms, the brief, and others.
+2. **A radio label that wraps drops below its radio** (Settings, Pace:
+   "Slow: one or two things a day...").
+3. **Forms stretch the full width on a computer** (Add an agent,
+   Settings): inputs 70rem wide. A readable measure is about 40rem.
+4. **An icon before a link breaks onto its own line** ("Import a trip"
+   on the trips page).
+5. **The day head's two icon buttons sit far apart** (Ask and Name and
+   notes), because the closed `details` keeps its width.
+6. **The private value's Kind select is cut off on a phone** ("Flight or
+   trai").
+7. **Panels stack without a gap** on the import page (the file panel and
+   Earlier imports).
+
+Pages and flow:
+
+8. **The trips page hides your trips**: the hero, then two start forms,
+   then the trips, which on a computer begin at 1,100 px and on a phone
+   after two screens (choice 1).
+9. **The trip head has six actions in a row**, Delete trip among them; on
+   a phone they take three lines above the itinerary (choice 2).
+10. **A share link is "shown this once" with no Copy button**; `app.js`
+    already has `data-copy`.
+11. **The transit sheet asks "Leaves" twice**: the plan's start and the
+    first leg's departure, which `ops` keeps equal.
+12. **The plan sheet's lone Ask button** sits centered between Private
+    details and Move; it belongs in the sheet head beside Close.
+13. **Idea cards say "Put on" twice** (a label, a select, then a "Put on"
+    button).
+14. **Ghost wording**: "Change This day named Temples, slowly" should
+    read "Name this day: Temples, slowly"; the other ghost texts get the
+    same read-through.
+15. **The Route view says "Home not set" at the top and "Home" at the
+    bottom** of the same trip.
+16. **Settings, Home with place search off shows only "No home yet"**,
+    with no way to set it and no reason; say that place search is off on
+    this server.
+17. **Settings, You as a traveler**: 22 interests as one long column of
+    checkboxes on a phone; as wrapping chips (checkboxes styled as
+    toggles) they fit in a screen.
+18. **People: your own row offers "Make traveler"**, and with no name
+    shows the email twice.
+19. **Two agents may share a name**, so the Ask sheet's choice is
+    ambiguous; refuse a duplicate name.
+20. **The not-found page** is a callout in an empty card with no heading;
+    give it a title and the same way back.
+
+Wording read-through: every page once more for "plan" against "item",
+sentence case, and American English, as the design system says.
+
+### Steps
+
+1. The design system fixes (1 to 7), checked on `/design` first.
+2. Trips page and trip head (8, 9, choices 1 and 2).
+3. Sheets and cards (10 to 14).
+4. Route, Settings, People, agents, not found (15 to 20).
+5. The wording read-through.
+6. The same browser walk again at both widths and themes; `ui_rules`,
+   the test suites, docs.
+
+Version: `2.1.0-dev` continues; the polish ships in 2.1.0 with
+milestone 5.
+
+### Not in milestone 6
+
+New features of any size: confirmations and MCP (milestone 7), the today
+view and offline share (milestone 8), interactive maps, drag for stops.
+
+### Choices for the owner
+
+1. **The trips page once you have trips**: your trips first, under a
+   short head with a "New trip" button that opens both start forms (the
+   trip you know, or plan it with an agent) in a sheet (recommended); the
+   empty state stays as it is now. Or keep the forms on the page but
+   folded into one panel with two tabs, above the trips.
+2. **The trip head**: Ask, Share and Title and dates stay; Download,
+   Print and Delete trip move into a "More" menu (recommended; Delete is
+   no longer one tap from Share). Or keep all six, smaller, on one line.
+
+## Milestone 7 plan: confirmations and MCP (drafted 2026-12-14 as milestone 6, deferred by the owner the same day; choices unanswered)
+
+**Goal.** Two ways in that finish the contract's "Bring your own agent".
+First, paste or drop a booking confirmation on a trip and get its flights
+and stays, with their booking references, as a proposal you review.
+Second, connect an external agent (Hermes, opencode, Claude Code) to
+Tabidachi over MCP. It reads a trip's context and proposes ideas and
+changes the same way the desk's agents do, and it never writes.
+
+**Done when:**
+- The owner drops three real confirmations on a trip: a flight email
+  (.eml), a hotel PDF and a pasted train booking. Each becomes a proposal
+  with the right days, times, stays and private values. Accepting it
+  marks the bookings Booked, and the values show masked in their plans.
+- A confirmation sent to an agent that may not read one is refused
+  before anything leaves the server.
+- Claude Code or opencode, connected with an MCP agent token, lists the
+  owner's chosen trips and proposes ideas for a stop. The ideas show on
+  the board, and "What it was sent" shows the context it read, without
+  the classes its profile excludes.
+- A token for another person's trip, or a revoked token, gets nothing.
+
+Version: building starts by setting the workspace to `2.2.0-dev`.
+
+### Confirmations: what goes in (choice 1)
+
+From the trip head, "Add a confirmation" opens a sheet with a text box
+and a drop zone:
+
+- **pasted text**: the email as you see it;
+- **.eml**: a saved email (`mail-parser`): the plain text part, else the
+  HTML part turned into text, plus any .ics or PDF attachment;
+- **.ics**: a calendar invite;
+- **PDF**: text pulled out by `pdf-extract`, pure Rust. It runs in a
+  blocking task with a 10 s limit and a panic guard. A scanned PDF with
+  no text says so and asks for the text instead.
+
+The limits are 5 MB per file and 200,000 characters of text, the same
+caps as imports. The original is never kept: the text is sealed in
+`confirmations` while it is read and reviewed, then purged after 24
+hours, as import files are (choice 5). What lasts is the typed fields
+and private values you accept.
+
+### Reading it (choices 2 and 3)
+
+Tabidachi reads what it can by itself first, with no agent involved:
+
+- **schema.org reservations**: many airlines and hotels embed
+  `FlightReservation`, `LodgingReservation`, `TrainReservation` and
+  `BusReservation` JSON-LD in their emails (the same markup Gmail
+  reads). They give exact times, places, references and names.
+- **.ics events**: a summary, a start, an end and a location become a
+  plan, or a stay when the event spans nights.
+
+For anything else, the text goes to the agent marked **Reads
+confirmations** in Settings, Agents. Only one agent has the mark, and
+setting it is refused unless the agent:
+
+- is a model endpoint, since a Hermes agent brings its own tools;
+- may see every class, because the text holds all of them and cannot be
+  redacted before it is read.
+
+A cloud agent can carry the mark only when its owner has given it every
+class, which is a declared choice with the honest warning next to it.
+The read runs with **no tools** and a strict answer schema, so there is
+nothing to call and nothing to search. With no marked agent, the sheet
+says what Tabidachi found by itself and how to mark an agent.
+
+### What it proposes
+
+A confirmation becomes an ordinary proposal from `confirmation:<agent>`
+(or `confirmation` when Tabidachi read it alone). It shows above the
+itinerary with its changes as ghosts, accepted all at once or one by one
+as in milestone 4. New changes in `agent::proposal`:
+
+- `add_journey {day, title, legs, booking, private}`: a transit plan
+  with legs, carrier, times and places, and `booking {status, provider}`;
+- `set_stay {stop, name, place, check_in, check_out, booking, private}`;
+- `book_plan {plan, booking, private}`: an existing plan gets its
+  booking, such as a museum ticket that was already on a day;
+- `private` is a list of `{class, label, value}` values for that plan or
+  stay.
+
+Rules, checked when the proposal is made:
+
+- **Every private value must appear in the confirmation text** (compared
+  normalized, as the tripwire compares). Anything an agent made up is
+  dropped, with the reason under "could not be used".
+- Dates place a plan on the day with that date. A trip without dates
+  gets a `set_start` change first ("Start the trip on 3 April").
+  Accepting the flight's change without it is refused, the same way as
+  a new stop in milestone 5.
+- A stay goes on the stop whose nights cover its dates. When none does,
+  it becomes an `add_stop` with the stay (the milestone 5 machinery).
+- A plan or stay that is already Booked is not overwritten. The change
+  says what differs ("Your plan says 11:55, the confirmation 12:05") and
+  shows as an edit you can accept.
+- Proposals hold private values, so a confirmation proposal's changes
+  are stored sealed (AAD: id + `/proposal`), never as plain JSON. They
+  are shown masked like every private value, and share links and the API
+  never see them.
+
+The read itself is recorded like a run: what was sent, kept sealed, with
+the value counts and never the values on the page.
+
+### The MCP server (choice 4)
+
+`/mcp` speaks the Model Context Protocol over **Streamable HTTP**,
+stateless: one JSON-RPC request per POST, answered as JSON, with no
+sessions and no server-sent stream. It supports the current protocol
+revision and the one before it. Methods: `initialize`, `ping`,
+`tools/list` and `tools/call`. Everything else gets "method not found".
+
+**MCP agents** are a third agent kind in Settings, Agents, beside model
+endpoints and Hermes. Adding one shows its token (`tba_`) once, stored
+as SHA-256 like API tokens, and a ready-to-paste config for Claude Code,
+opencode and Hermes. The declared facts stay the same: where it runs,
+web (always on, because its own tools are not ours to see), and the
+classes it may see (none by default, as for Hermes). Its trips (choice
+6) are picked per agent, "All my trips" included.
+
+The tools are the desk's, reshaped for an agent that brings its own loop:
+
+- `list_trips`: title, dates and stop count for its trips;
+- `trip_context {trip, focus}`: the same text the desk builds for that
+  focus and profile, with placeholders for excluded values and handles
+  (`s1`, `d5i3`), never ids;
+- `places_near`, `guide`: Tabidachi's own, under the tripwire;
+- `propose_ideas {trip, stop, ideas}` and
+  `propose_changes {trip, summary, changes}`: the milestone 4 and 5
+  formats, plan and route changes, validated the same way.
+
+There is no `ask_choice`, because the agent asks its person directly.
+Confirmation changes are not offered over MCP: an MCP agent cannot be
+marked to read confirmations.
+
+Each tool call is logged on an MCP run per trip and day ("Claude Code
+over MCP"). "What it was sent" shows every `trip_context` answer, and
+the proposals it made show on the trip as any agent's do, the next time
+the page loads. Limits: 120 calls a minute per token, and 20 MCP agents
+per person under the existing agent cap. Revoking the token or removing
+the agent ends access at the next call.
+
+### Tables (`0007_confirmations.sql`)
+
+- `agents`: kind gains `mcp`; `token_hash` (MCP only, unique);
+  `reads_confirmations` (at most one per owner); `all_trips`.
+- `agent_trips (agent, trip)`.
+- `confirmations`: id, trip, user, source (`paste`, `eml`, `ics`,
+  `pdf`), the text sealed (AAD: id + `/confirmation`), status, run,
+  expires.
+- `proposals.sealed`: the changes sealed for confirmation proposals,
+  with `changes` empty.
+- `agent_runs.focus_kind` gains `confirmation`, and `via` (`desk`,
+  `mcp`).
+
+### Steps
+
+1. Core: the confirmation readers (schema.org JSON-LD, .ics), the new
+   changes with private values, the "value must appear in the text"
+   rule, the trip-start dependency, and stay-to-stop matching. Tests
+   with fixture emails that use made-up values only.
+2. Migration `0007`, sealed proposals, the Reads confirmations mark and
+   its refusals.
+3. The confirmation sheet: paste, drop, `.eml` and PDF text extraction
+   under limits; Tabidachi's own read, then the agent read with no
+   tools; ghosts and accept, with private values written on accept.
+4. MCP: the JSON-RPC handler, the MCP agent kind with tokens and trips,
+   the tools, logging, limits and the config snippets.
+5. Tests: `confirm_pg` against a stand-in model that returns a flight
+   and a stay, including one made-up reference that must be dropped;
+   `mcp_pg` drives `/mcp` as a client (initialize, list, context under
+   two profiles, propose, another person's trip, a revoked token).
+6. Browser check at 390 and 1440 px in both themes; docs
+   (`docs/mcp.md` with the client configs).
+
+### New dependencies
+
+- `mail-parser` (Stalwart; MIME, encodings and attachments; no
+  dependencies of its own).
+- `pdf-extract` (pure Rust on `lopdf`).
+- No MCP SDK (choice 4).
+
+### Not in milestone 7
+
+- Forwarding confirmations by email to an inbox address.
+- Keeping the original file as an attachment.
+- OCR of scanned PDFs.
+- Writing over MCP, and MCP resources or prompts.
+- Live push of MCP proposals to an open page.
+- The today view and the offline share view (milestone 8).
+
+### Choices for the owner
+
+1. **What goes in**: pasted text, .eml, .ics and PDF (recommended;
+   booking PDFs are common and `pdf-extract` is pure Rust, run with
+   limits), or text, .eml and .ics only, with PDFs pasted as text.
+2. **Reading without an agent**: Tabidachi reads schema.org markup and
+   .ics itself first, and the agent reads only the rest (recommended;
+   exact data, nothing sent anywhere, works with no agent at all), or the
+   agent reads everything.
+3. **Which agent reads confirmations**: one agent marked for it, a model
+   endpoint that may see every class, run with no tools (recommended;
+   the text cannot be redacted, so the agent must be trusted with all of
+   it), or any agent allowed booking references, with the other classes
+   masked by a pattern pass first (weaker: patterns miss names and
+   addresses).
+4. **MCP implementation**: our own small handler for four methods,
+   stateless JSON over POST (recommended; no SDK churn and a small
+   surface), or the `rmcp` SDK (more of the protocol, a large dependency
+   that changes often).
+5. **The confirmation itself**: purged 24 hours after it is read
+   (recommended; the typed values are what you keep), or kept sealed as
+   a private attachment to its plans.
+6. **MCP agent scope**: trips picked per agent, with "All my trips" as
+   an option (recommended), or every trip of its owner, like API tokens.
 
 ## Milestone 5 plan: planning from nothing (approved 2026-12-14, every choice as recommended)
 
