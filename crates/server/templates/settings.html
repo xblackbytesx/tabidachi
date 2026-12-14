@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}Settings · Tabidachi{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow">You</p>
+  <h1>Settings</h1>
+</header>
+{% if let Some(n) = notice %}<p class="notice notice-ok" role="status">{{ n }}</p>{% endif %}
+<div class="panel-grid">
+<section class="panel" aria-labelledby="profile-title">
+  <h2 id="profile-title">Profile</h2>
+  <form method="post" action="/settings/profile" class="stacked-form">
+    <label class="field">Email <input type="email" value="{{ email }}" disabled></label>
+    <label class="field">Name <input type="text" name="name" value="{{ name }}" maxlength="60" autocomplete="nickname"></label>
+    <label class="field">Time zone <span class="hint">For dates on account pages. Trips keep their own time zones.</span>
+      <select name="tz">
+        {% for z in zones %}<option value="{{ z }}"{% if *z == tz %} selected{% endif %}>{{ z }}</option>{% endfor %}
+      </select>
+    </label>
+    <div class="button-row"><button type="submit" class="primary-button">Save profile</button></div>
+  </form>
+</section>
+<section class="panel" aria-labelledby="home-title">
+  <h2 id="home-title">Home</h2>
+  <p class="hint">Where your trips start and end, for the route map and distances. Agents are told only the town; a street never leaves this page.</p>
+  <p class="place-current">{% call icons::icon("pin") %}{% endcall %}{% if home.is_empty() %}<span class="hint">No home yet</span>{% else %}<strong>{{ home }}</strong>{% endif %}</p>
+  {% if geo %}
+  <form class="place-search" method="get" action="/settings#home-title">
+    <input type="search" name="home_q" value="{{ home_q }}" aria-label="Search for your home town" placeholder="Your town" maxlength="200" autocomplete="off" required>
+    <button type="submit">Search</button>
+  </form>
+  {% if home_searched %}
+  {% if home_hits.is_empty() %}<p class="hint">Nothing found for &ldquo;{{ home_q }}&rdquo;.</p>{% else %}
+  <ul class="place-hits">
+    {% for h in home_hits %}
+    <li>
+      <form method="post" action="/settings/home">
+        <input type="hidden" name="name" value="{{ h.name }}">
+        <input type="hidden" name="area" value="{{ h.area }}">
+        <input type="hidden" name="country" value="{{ h.country }}">
+        <input type="hidden" name="lat" value="{{ h.lat }}">
+        <input type="hidden" name="lon" value="{{ h.lon }}">
+        <input type="hidden" name="osm_type" value="{{ h.osm_type }}">
+        <input type="hidden" name="osm_id" value="{{ h.osm_id }}">
+        <button type="submit" class="place-hit"><strong>{{ h.name }}</strong><span class="meta">{% if !h.area.is_empty() %}{{ h.area }}, {% endif %}{{ h.country }}</span></button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="credit">Search by Nominatim · © OpenStreetMap contributors</p>
+  {% endif %}
+  {% endif %}
+  {% if !home.is_empty() %}
+  <form method="post" action="/settings/home"><input type="hidden" name="clear" value="1"><button type="submit" class="quiet-button">Clear home</button></form>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="traveler-title">
+  <h2 id="traveler-title">You as a traveler</h2>
+  <p class="hint">What a travel agent would learn about you. Your agents read it with every ask, on every trip; nothing here is private.</p>
+  <form method="post" action="/settings/traveler" class="stacked-form">
+    <fieldset class="share-classes">
+      <legend>Interests</legend>
+      {% for (i, on) in profile.interests %}<label class="check"><input type="checkbox" name="interest" value="{{ i }}"{% if *on %} checked{% endif %}> {{ i }}</label>{% endfor %}
+    </fieldset>
+    <label class="field">More interests <span class="hint">Your own, separated by commas.</span><input name="own" value="{{ profile.own }}" maxlength="600" placeholder="Ramen, jazz bars, ceramics" autocomplete="off"></label>
+    <fieldset class="choice-list">
+      <legend>Pace</legend>
+      {% for p in profile.paces %}<label class="choice"><input type="radio" name="pace" value="{{ p.value }}"{% if p.checked %} checked{% endif %}> {{ p.label }}</label>{% endfor %}
+    </fieldset>
+    <fieldset class="choice-list">
+      <legend>Budget</legend>
+      {% for b in profile.budgets %}<label class="choice"><input type="radio" name="budget" value="{{ b.value }}"{% if b.checked %} checked{% endif %}> {{ b.label }}</label>{% endfor %}
+    </fieldset>
+    <label class="field">Getting around <input name="mobility" value="{{ profile.mobility }}" maxlength="300" placeholder="No long climbs" autocomplete="off"></label>
+    <label class="field">Food <input name="food" value="{{ profile.food }}" maxlength="300" placeholder="Vegetarian, no shellfish" autocomplete="off"></label>
+    <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+  </form>
+</section>
+<section class="panel" aria-labelledby="agents-title">
+  <h2 id="agents-title">Agents</h2>
+  <p class="hint">Bring your own: a model endpoint (a local llama-swap or Ollama, or a cloud service) or a Hermes agent. Agents only propose; you decide what goes on the trip.</p>
+  {% if !agents.is_empty() %}
+  <ul class="rows">
+    {% for a in agents %}
+    <li class="row">
+      <div class="row-main"><a class="row-title" href="/settings/agents/{{ a.id }}">{{ a.name }}</a><span class="meta">{{ a.kind }} · {{ a.facts }}{% if a.is_default %} · asked by default{% endif %}</span></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="button-row"><a class="primary-button" href="/settings/agents/new">Add an agent</a></div>
+</section>
+<section class="panel" aria-labelledby="look-title">
+  <h2 id="look-title">Look</h2>
+  <form method="post" action="/settings/theme" class="stacked-form">
+    <fieldset class="choice-list">
+      <legend>Theme</legend>
+      {% for t in themes %}
+      <label class="choice"><input type="radio" name="theme" value="{{ t.value }}"{% if t.checked %} checked{% endif %}> {{ t.label }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="button-row"><button type="submit" class="primary-button">Save look</button></div>
+  </form>
+</section>
+<section class="panel" aria-labelledby="password-title">
+  <h2 id="password-title">Password</h2>
+  <form method="post" action="/settings/password" class="stacked-form">
+    <label class="field">Current password <input type="password" name="current" autocomplete="current-password" required></label>
+    <label class="field">New password <span class="hint">At least 10 characters.</span><input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+    <label class="field">New password again <input type="password" name="password2" minlength="10" autocomplete="new-password" required></label>
+    <div class="button-row"><button type="submit" class="primary-button">Change password</button></div>
+  </form>
+</section>
+<section class="panel" aria-labelledby="tokens-title">
+  <h2 id="tokens-title">API tokens</h2>
+  <p class="hint">For your own scripts and apps: read-only access to your trips, as the same file Download makes. See docs/api.md.</p>
+  {% if let Some(t) = created %}
+  <div class="callout" role="status">
+    <p><strong>The token, shown this once.</strong> Copy it now; it cannot be shown again.</p>
+    <p class="copy-line"><code>{{ t }}</code></p>
+  </div>
+  {% endif %}
+  {% if !tokens.is_empty() %}
+  <ul class="rows">
+    {% for k in tokens %}
+    <li class="row">
+      <div class="row-main"><span class="row-title">{{ k.name }}</span><span class="meta">{{ k.reads }} · {{ k.state }}</span></div>
+      <form class="row-actions" method="post" action="/settings/tokens/{{ k.id }}/revoke" data-confirm="Revoke {{ k.name }}? Anything using it stops working at once.">
+        <button type="submit" class="danger-button">Revoke</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="/settings/tokens" class="stacked-form">
+    <label class="field">Name <input name="name" required maxlength="80" placeholder="Phone app" autocomplete="off"></label>
+    <fieldset class="share-classes">
+      <legend>Private details it may read</legend>
+      {% for (value, label) in classes %}<label class="check"><input type="checkbox" name="class_{{ value }}"> {{ label }}</label>{% endfor %}
+    </fieldset>
+    <div class="button-row"><button type="submit" class="primary-button">Make a token</button></div>
+  </form>
+</section>
+<section class="panel" aria-labelledby="about-title">
+  <h2 id="about-title">About</h2>
+  <p>Tabidachi is free software under the GNU AGPL, version 3 or later.</p>
+  <ul class="credits">
+    <li>Place search and maps: Nominatim and OpenStreetMap tiles, with data © OpenStreetMap contributors, under the Open Database License.</li>
+    <li>Time zones from coordinates: timezone-boundary-builder, from OpenStreetMap data under the Open Database License.</li>
+  </ul>
+</section>
+</div>
+{% endblock %}

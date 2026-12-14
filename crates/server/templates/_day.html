@@ -1,0 +1,91 @@
+{#- One day: its heading, its timeline, and its quick-add line. Expects `t`
+    (the trip) and `d` (the day) in scope. -#}
+<article class="day" id="day-{{ d.id }}" data-day="{{ d.id }}" aria-labelledby="dh-{{ d.id }}">
+  <header class="day-head">
+    <div class="day-titles">
+      <p class="day-number">Day {{ d.number }}{% if d.home %} · the way home{% endif %}</p>
+      <h3 id="dh-{{ d.id }}">{{ d.heading() }}</h3>
+      {% if !d.subtitle().is_empty() %}<p class="day-label">{{ d.subtitle() }}</p>{% endif %}
+      {% if !d.notes.is_empty() %}<p class="day-notes">{{ d.notes }}</p>{% endif %}
+    </div>
+    {% if t.editable %}
+    <a class="icon-button" href="/trips/{{ t.id }}?ask=day&amp;on={{ d.id }}" hx-get="/trips/{{ t.id }}/ask?focus=day&amp;on={{ d.id }}" hx-target="#sheet" hx-push-url="false" aria-label="Ask about day {{ d.number }}" title="Ask about this day">{% call icons::icon("sparkle") %}{% endcall %}</a>
+    <details class="edit day-edit">
+      <summary class="icon-button" aria-label="Name and notes for day {{ d.number }}" title="Name and notes">{% call icons::icon("edit") %}{% endcall %}</summary>
+      <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/days/{{ d.id }}" hx-post="/trips/{{ t.id }}/days/{{ d.id }}" hx-target="#itinerary" hx-swap="outerHTML">
+        <input type="hidden" name="v" value="{{ d.version }}">
+        <label class="field">Name <span class="hint">optional, such as Arrival or Nara day trip</span>
+          <input name="label" value="{{ d.label }}" maxlength="80">
+        </label>
+        <label class="field">Notes
+          <textarea name="notes" rows="3" maxlength="4000">{{ d.notes }}</textarea>
+        </label>
+        <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </header>
+  {% if !d.rows.is_empty() %}
+  <ol class="timeline">
+    {% for r in d.rows %}
+    {% if let Some(iid) = r.item %}
+    <li class="item{% if r.optional %} item-optional{% endif %}" id="item-{{ iid }}" data-kind="{{ r.kind }}"{% if t.editable %} data-item="{{ iid }}" draggable="true"{% endif %}>
+    {% else %}
+    <li class="item item-derived" data-kind="{{ r.kind }}">
+    {% endif %}
+      <span class="item-time">{{ r.time }}{% if !r.end.is_empty() %}<span class="item-end">{{ r.end }}</span>{% endif %}</span>
+      {% if let Some(n) = r.pin %}
+      <span class="item-kind item-pin" title="Marker {{ n }} on the map">{{ n }}</span>
+      {% else %}
+      <span class="item-kind">{% call icons::icon(r.icon) %}{% endcall %}</span>
+      {% endif %}
+      <div class="item-body">
+        {% if let Some(iid) = t.link(r) %}
+        <a class="item-title" href="/trips/{{ t.id }}?item={{ iid }}" hx-get="/trips/{{ t.id }}/items/{{ iid }}" hx-target="#sheet" hx-push-url="false">{{ r.title }}</a>
+        {% else %}
+        <p class="item-title">{{ r.title }}</p>
+        {% endif %}
+        {% if !r.meta.is_empty() %}<p class="meta">{{ r.meta }}</p>{% endif %}
+        {% if !r.notes.is_empty() %}<p class="item-notes">{{ r.notes }}</p>{% endif %}
+        {% if !r.chips.is_empty() || r.optional %}<p class="chips">{% if r.optional %}<span class="chip chip-maybe">maybe</span>{% endif %}{% for c in r.chips %}<span class="chip{% if c.private %} chip-private{% endif %}">{% call icons::icon(c.icon) %}{% endcall %}{{ c.text }}</span>{% endfor %}</p>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if t.editable && !d.ghosts.is_empty() %}
+  <ol class="timeline ghosts" aria-label="Proposed changes for day {{ d.number }}">
+    {% for g in d.ghosts %}
+    <li class="item item-proposed" data-change="{{ g.kind }}">
+      <span class="item-time">{{ g.time }}</span>
+      <span class="item-kind">{% call icons::icon("sparkle") %}{% endcall %}</span>
+      <div class="item-body">
+        <p class="item-title"><span class="ghost-what">{% if g.kind == "add" %}Add{% else if g.kind == "edit" %}Change{% else if g.kind == "move" %}Move{% else if g.kind == "remove" %}Remove{% else %}Change{% endif %}</span> {{ g.title }}</p>
+        {% if !g.detail.is_empty() %}<p class="meta">{{ g.detail }}</p>{% endif %}
+        {% if let Some(p) = g.problem %}<p class="meta ghost-problem">No longer possible: {{ p }}</p>{% endif %}
+        <div class="ghost-actions">
+          <span class="chip chip-idea">{{ g.agent }}</span>
+          {% if g.problem.is_none() %}
+          <form method="post" action="/trips/{{ t.id }}/proposals/{{ g.proposal }}/accept" hx-post="/trips/{{ t.id }}/proposals/{{ g.proposal }}/accept" hx-target="#itinerary" hx-swap="outerHTML">
+            <input type="hidden" name="n" value="{{ g.n }}"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Accept</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if let Some(m) = d.map %}
+  <figure class="map day-map">
+    <img src="{{ t.maps_base }}/maps/day/{{ d.id }}?v={{ m.key }}" width="{{ m.spec.width }}" height="{{ m.spec.height }}" loading="lazy" decoding="async" alt="Map of the day's places, numbered as in the list">
+    <figcaption class="map-credit">{% if t.editable %}<a href="/settings#about-title">© OpenStreetMap contributors</a>{% else %}© OpenStreetMap contributors{% endif %}</figcaption>
+  </figure>
+  {% endif %}
+  {% if t.editable %}
+  <form class="quick-add" method="post" action="/trips/{{ t.id }}/days/{{ d.id }}/add" hx-post="/trips/{{ t.id }}/days/{{ d.id }}/add" hx-target="#itinerary" hx-swap="outerHTML">
+    <span class="quick-add-icon" aria-hidden="true">{% call icons::icon("plus") %}{% endcall %}</span>
+    <input name="line" aria-label="Add a plan to day {{ d.number }}" placeholder="{% if d.rows.is_empty() %}10:00 Fushimi Inari, train 14:05 Kyoto to Nara, 19:30 dinner{% else %}Add a plan{% endif %}" maxlength="300" autocomplete="off" enterkeyhint="enter"{% if d.focus %} autofocus{% endif %}>
+  </form>
+  {% endif %}
+</article>

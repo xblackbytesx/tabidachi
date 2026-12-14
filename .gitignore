@@ -1,0 +1,42 @@
+# --- Rust build output ---
+/target
+
+# --- Local data (make up) ---
+/data
+
+# --- IDE / assistant tooling ---
+.idea/
+.vscode/
+.fleet/
+.claude/
+.cursor/
+.aider*
+.continue/
+.windsurf/
+*.iml
+*.swp
+*~
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# --- Database dumps ---
+*.dump
+*.sql.gz
+backups/
+
+# --- Your own trips ---
+# Exports and v1 JSON files hold booking references and names: keep them
+# out of the history even when one lands in the working tree.
+*.tabidachi.json
+tabidachi-export-*.json
+
+# --- OS noise / logs ---
+.DS_Store
+Thumbs.db
+*.log

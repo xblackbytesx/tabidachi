@@ -1,0 +1,146 @@
+{%- import "_icons.html" as icons -%}
+{%- import "_place.html" as places -%}
+{#- The Route tab (milestone 5): stops in order with their nights, the
+    distances, totals against the brief, the map, and proposed route
+    changes laid over it. Expects `t`. -#}
+{%- macro mark(g) -%}
+<div class="route-mark" data-change="{{ g.kind }}">
+  <p><span class="ghost-what">{% call icons::icon("sparkle") %}{% endcall %}{{ g.text }}</span></p>
+  {% if let Some(p) = g.problem %}<p class="meta ghost-problem">No longer possible: {{ p }}</p>{% endif %}
+  <div class="ghost-actions">
+    <span class="chip chip-idea">{{ g.agent }}</span>
+    {% if let Some(w) = g.waits %}<span class="meta">Accept &ldquo;{{ w }}&rdquo; first</span>
+    {% else if g.problem.is_none() %}
+    <form method="post" action="/trips/{{ t.id }}/proposals/{{ g.proposal }}/accept" hx-post="/trips/{{ t.id }}/proposals/{{ g.proposal }}/accept" hx-target="#itinerary" hx-swap="outerHTML">
+      <input type="hidden" name="n" value="{{ g.n }}"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Accept</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro -%}
+<section class="route-view" aria-labelledby="route-title">
+  <header class="route-head">
+    <div>
+      <h2 id="route-title">Route</h2>
+      <p class="route-totals"><strong>{{ t.route.totals }}</strong>{% if let Some(f) = t.route.fit %} <span class="fit{% if f.ok %} fit-ok{% else %} fit-off{% endif %}">{{ f.text }}</span>{% endif %}</p>
+    </div>
+    <div class="button-row">
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=route&amp;brief=1" hx-get="/trips/{{ t.id }}/brief" hx-target="#sheet" hx-push-url="false">{% call icons::icon("edit") %}{% endcall %}{% if t.route.has_brief() %}The brief{% else %}Write a brief{% endif %}</a>
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask about the route</a>
+    </div>
+  </header>
+
+  {% if t.route.has_brief() %}
+  <ul class="brief-lines" aria-label="The brief">{% for l in t.route.brief %}<li>{{ l }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if let Some(m) = t.route.map %}
+  <figure class="map route-map">
+    <img src="{{ t.maps_base }}/maps/route/{{ t.id }}?v={{ m.key }}" width="{{ m.spec.width }}" height="{{ m.spec.height }}" loading="lazy" decoding="async" alt="Map of the route: home and the stops in order, joined by straight lines">
+    <figcaption class="map-credit"><a href="/settings#about-title">© OpenStreetMap contributors</a></figcaption>
+  </figure>
+  {% endif %}
+
+  {% if t.route.rows.is_empty() %}
+  <div class="route-empty">
+    <p><strong>No stops yet.</strong> Add the first one below, or let an agent suggest a route from the brief; you accept each stop or not.</p>
+    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Suggest a route</a>
+  </div>
+  {% endif %}
+
+  <ol class="route-stops">
+    <li class="route-end">
+      <span class="route-end-icon">{% call icons::icon("home") %}{% endcall %}</span>
+      <span>{% if t.route.home.is_empty() %}<span class="hint">Home not set</span>{% else %}From {{ t.route.home }}{% endif %}{% if !t.route.home_legs.0.is_empty() %} <span class="meta">· {{ t.route.home_legs.0 }}</span>{% endif %}</span>
+    </li>
+    {% for r in t.route.rows %}
+    {% if let Some(g) = r.ghost %}
+    <li class="route-row route-ghost" id="route-{{ r.id }}">
+      <div class="route-row-main">
+        <span class="route-num" aria-hidden="true">{% call icons::icon("plus") %}{% endcall %}</span>
+        <div class="route-text">
+          <p class="route-name">{{ r.name }}</p>
+          <p class="meta">{{ r.nights_label }} · proposed</p>
+        </div>
+      </div>
+      {% call mark(g) %}{% endcall %}
+      {% for m in r.marks %}{% call mark(m) %}{% endcall %}{% endfor %}
+    </li>
+    {% else %}
+    <li class="route-row{% if r.removing() %} route-removing{% endif %}" id="route-{{ r.id }}" data-accent="{{ r.accent }}">
+      <div class="route-row-main">
+        <span class="route-num">{{ r.number }}</span>
+        <div class="route-text">
+          <p class="route-name"><a href="/trips/{{ t.id }}?view=days#stop-{{ r.id }}">{{ r.name }}</a></p>
+          <p class="meta">{{ r.dates }}{% if !r.leg.is_empty() %} · {{ r.leg }}{% endif %}</p>
+          {% if !r.stay.is_empty() || !r.plans.is_empty() %}<p class="meta">{% if !r.stay.is_empty() %}{% call icons::icon("bed") %}{% endcall %}{{ r.stay }}{% endif %}{% if !r.stay.is_empty() && !r.plans.is_empty() %} · {% endif %}{{ r.plans }}</p>{% endif %}
+        </div>
+        <form class="nights-step" method="post" action="/trips/{{ t.id }}/stops/{{ r.id }}/nights" hx-post="/trips/{{ t.id }}/stops/{{ r.id }}/nights" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="v" value="{{ r.version }}">
+          <button type="submit" name="nights" value="{{ r.fewer() }}" class="icon-button" aria-label="One night fewer in {{ r.name }}" title="One night fewer"{% if !r.can_shrink() %} disabled{% endif %}>{% call icons::icon("minus") %}{% endcall %}</button>
+          <span class="nights-count">{{ r.nights_label }}</span>
+          <button type="submit" name="nights" value="{{ r.more() }}" class="icon-button" aria-label="One night more in {{ r.name }}" title="One night more"{% if !r.can_grow() %} disabled{% endif %}>{% call icons::icon("plus") %}{% endcall %}</button>
+        </form>
+      </div>
+      {% if r.held %}<p class="hint">The stay is booked: its nights stay as they are.</p>{% endif %}
+      {% for m in r.marks %}{% call mark(m) %}{% endcall %}{% endfor %}
+      <div class="route-tools">
+        {% if let Some(after) = r.earlier_after %}
+        <form method="post" action="/trips/{{ t.id }}/stops/{{ r.id }}/move" hx-post="/trips/{{ t.id }}/stops/{{ r.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="after" value="{% if let Some(a) = after %}{{ a }}{% endif %}">
+          <button type="submit" class="quiet-button" aria-label="Move {{ r.name }} earlier">{% call icons::icon("up") %}{% endcall %}Earlier</button>
+        </form>
+        {% endif %}
+        {% if let Some(after) = r.later_after %}
+        <form method="post" action="/trips/{{ t.id }}/stops/{{ r.id }}/move" hx-post="/trips/{{ t.id }}/stops/{{ r.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="after" value="{{ after }}">
+          <button type="submit" class="quiet-button" aria-label="Move {{ r.name }} later">{% call icons::icon("down") %}{% endcall %}Later</button>
+        </form>
+        {% endif %}
+        <details class="edit route-add">
+          <summary class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Add after</summary>
+          <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/stops" hx-post="/trips/{{ t.id }}/stops" hx-target="#itinerary" hx-swap="outerHTML">
+            <input type="hidden" name="after" value="{{ r.id }}">
+            <div class="field-row">
+              <label class="field">Where <input name="name" required maxlength="200" autocomplete="off"></label>
+              <label class="field">Nights <input name="nights" type="number" min="0" max="365" value="2" inputmode="numeric"></label>
+            </div>
+            <div class="button-row"><button type="submit" class="primary-button">Add</button></div>
+          </form>
+        </details>
+        <form method="post" action="/trips/{{ t.id }}/stops/{{ r.id }}/remove" hx-post="/trips/{{ t.id }}/stops/{{ r.id }}/remove" hx-target="#itinerary" hx-swap="outerHTML">
+          <button type="submit" class="quiet-button" aria-label="Remove {{ r.name }}">{% call icons::icon("trash") %}{% endcall %}Remove</button>
+        </form>
+      </div>
+    </li>
+    {% endif %}
+    {% endfor %}
+    {% if !t.route.rows.is_empty() %}
+    <li class="route-end">
+      <span class="route-end-icon">{% call icons::icon("home") %}{% endcall %}</span>
+      <span>{% if t.route.home.is_empty() %}Home{% else %}Back to {{ t.route.home }}{% endif %}{% if !t.route.home_legs.1.is_empty() %} <span class="meta">· {{ t.route.home_legs.1 }}</span>{% endif %}</span>
+    </li>
+    {% endif %}
+  </ol>
+
+  <div class="route-more">
+    <details class="edit add-stop">
+      <summary class="quiet-button">{% call icons::icon("plus") %}{% endcall %}{% if t.route.rows.is_empty() %}Add the first stop{% else %}Add a stop at the end{% endif %}</summary>
+      <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/stops" hx-post="/trips/{{ t.id }}/stops" hx-target="#itinerary" hx-swap="outerHTML">
+        {% if let Some(last) = t.stops.last() %}<input type="hidden" name="after" value="{{ last.id }}">{% endif %}
+        <div class="field-row">
+          <label class="field">Where <input name="name" required maxlength="200" placeholder="Osaka" autocomplete="off"></label>
+          <label class="field">Nights <input name="nights" type="number" min="0" max="365" value="2" inputmode="numeric"></label>
+        </div>
+        <div class="button-row"><button type="submit" class="primary-button">Add</button></div>
+      </form>
+    </details>
+    {% if let Some(f) = t.route.home_field %}
+    <details class="edit route-home-edit">
+      <summary class="quiet-button">{% call icons::icon("home") %}{% endcall %}Home for this trip</summary>
+      <p class="hint">Where this trip starts and ends. New trips take it from Settings. Agents are told only the town.</p>
+      {% call places::field(f) %}{% endcall %}
+    </details>
+    {% endif %}
+  </div>
+</section>

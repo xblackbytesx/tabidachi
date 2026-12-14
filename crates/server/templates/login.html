@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}Sign in · Tabidachi{% endblock %}
+{% block bare %}
+<section class="sign-in" aria-labelledby="sign-in-title">
+  <div class="horizon" aria-hidden="true"></div>
+  <header class="sign-in-head">
+    <p class="brand-mark">{% call icons::icon("logo") %}{% endcall %}<span id="sign-in-title">Tabidachi</span></p>
+    <p class="lede">旅立ち, setting off on a journey.</p>
+  </header>
+  {% if let Some(e) = error %}<p class="notice notice-error" role="alert">{{ e }}</p>{% endif %}
+  <form method="post" action="/login" class="stacked-form">
+    <label class="field">Email <input type="email" name="email" value="{{ email }}" autocomplete="username" autocapitalize="none" required autofocus></label>
+    <label class="field">Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary-button">Sign in</button>
+  </form>
+  <p class="hint">No account? Ask whoever runs this server for an invite.</p>
+</section>
+{% endblock %}

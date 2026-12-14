@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+# core: the domain and every rule that needs no IO. Pure.
+# server: storage, the website, the agents and the CLI.
+members = ["crates/core", "crates/server"]
+
+[workspace.package]
+version = "2.1.0-dev"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+# Never on crates.io: shipped only as our own image.
+publish = false
+
+[workspace.dependencies]
+tabidachi-core = { path = "crates/core" }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+thiserror = "2"
+anyhow = "1"
+
+# Pictures (covers, maps) take minutes to decode and encode unoptimized;
+# dev builds optimize just these crates.
+[profile.dev.package]
+image = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+
+[profile.release]
+lto = "thin"
+strip = true

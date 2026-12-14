@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{% if id.is_some() %}{{ name }}{% else %}Add an agent{% endif %} · Tabidachi{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow"><a href="/settings#agents-title">Settings</a></p>
+  <h1>{% if id.is_some() %}{{ name }}{% else %}Add an agent{% endif %}</h1>
+  <p class="lede">An agent you bring answers when you ask it, from a stop, a day or a plan. It only proposes: ideas for a stop's board and changes you accept or not.</p>
+</header>
+<div class="callout" role="note">
+  <p><strong>Leaks are always possible.</strong> {{ warning }}</p>
+</div>
+<form method="post" action="{% if let Some(i) = id %}/settings/agents/{{ i }}{% else %}/settings/agents{% endif %}" class="stacked-form">
+  {% if let Some(i) = id %}<input type="hidden" name="id" value="{{ i }}">{% endif %}
+  <label class="field">Name <input name="name" value="{{ name }}" required maxlength="60" placeholder="Qwen on the NAS" autocomplete="off"></label>
+  <fieldset class="choice-list">
+    <legend>Kind</legend>
+    {% for k in kinds %}
+    <label class="choice"><input type="radio" name="kind" value="{{ k.value }}"{% if k.checked %} checked{% endif %} required> {{ k.label }}
+      <span class="hint">{% if k.value == "hermes" %}Hermes Agent's API. Hermes uses its own tools and answers in a set format; it needs a key (API_SERVER_KEY). Add /p/profile to pick a Hermes profile.{% else %}llama-swap, Ollama, Converge, OpenRouter, OpenAI and others. Tabidachi runs the conversation and offers its own tools.{% endif %}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <label class="field">Address <span class="hint">For a model endpoint, the address that ends in /v1. No redirects are followed.</span>
+    <input name="base_url" value="{{ base_url }}" required maxlength="500" inputmode="url" placeholder="{{ example }}" autocomplete="off"></label>
+  <label class="field">Model <span class="hint">Model endpoints only; Check connection lists what the endpoint offers.</span>
+    <input name="model" value="{{ model }}" maxlength="200" list="agent-models" autocomplete="off"></label>
+  <datalist id="agent-models"></datalist>
+  <label class="field">Key <span class="hint">{% if has_key %}A key is stored; it is never shown again. Leave this empty to keep it.{% else %}Stored sealed; never shown again. Leave empty if the agent needs none.{% endif %}</span>
+    <input type="password" name="key" maxlength="4000" autocomplete="off"></label>
+  {% if has_key %}<label class="check"><input type="checkbox" name="remove_key"> Remove the stored key</label>{% endif %}
+  <div class="button-row">
+    <button type="button" class="quiet-button" hx-post="/settings/agents/check" hx-include="closest form" hx-target="#agent-check" hx-swap="innerHTML">Check connection</button>
+  </div>
+  <div id="agent-check" aria-live="polite"></div>
+  <fieldset class="choice-list">
+    <legend>Where it runs <span class="hint">You say this; Tabidachi never guesses it from the address.</span></legend>
+    <label class="choice"><input type="radio" name="location" value="local"{% if local %} checked{% endif %}> On a machine you control</label>
+    <label class="choice"><input type="radio" name="location" value="cloud"{% if !local %} checked{% endif %}> A cloud service</label>
+  </fieldset>
+  <label class="check"><input type="checkbox" name="web"{% if web %} checked{% endif %}> It can reach the web (search, web pages)</label>
+  <fieldset class="share-classes">
+    <legend>Private details it may see</legend>
+    {% if new %}
+    <label class="choice"><input type="radio" name="sees" value="defaults" checked> The defaults: everything for a local model endpoint, nothing for a cloud one or a Hermes agent</label>
+    <label class="choice"><input type="radio" name="sees" value="choose"> Only what I tick:</label>
+    {% else %}<input type="hidden" name="sees" value="choose">{% endif %}
+    {% for c in classes %}<label class="check"><input type="checkbox" name="class_{{ c.value }}"{% if c.checked %} checked{% endif %}> {{ c.label }}</label>{% endfor %}
+    <p class="hint">What it may not see is replaced by placeholders such as [booking ref 1]. Whatever it sees, Tabidachi refuses its own tool calls that contain one of the trip's private values (values shorter than four letters or digits are not checked).</p>
+  </fieldset>
+  <label class="check"><input type="checkbox" name="is_default"{% if is_default %} checked{% endif %}> Ask this agent unless I pick another</label>
+  <div class="button-row">
+    <button type="submit" class="primary-button">{% if id.is_some() %}Save agent{% else %}Add agent{% endif %}</button>
+    <a class="quiet-button" href="/settings#agents-title">Cancel</a>
+  </div>
+</form>
+{% if let Some(i) = id %}
+<form method="post" action="/settings/agents/{{ i }}/remove" class="button-row" data-confirm="Remove {{ name }}? Its earlier answers stay on your trips.">
+  <button type="submit" class="danger-button">Remove agent</button>
+</form>
+{% endif %}
+{% endblock %}

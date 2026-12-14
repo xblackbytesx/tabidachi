@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}Design · Tabidachi{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow">Reference</p>
+  <h1>Design system</h1>
+  <p class="lede">Every color role, the type scale and the components, in your current theme. Change the theme under Settings to compare.</p>
+</header>
+
+<section class="design-section" aria-labelledby="colors-title">
+  <h2 id="colors-title">Color roles</h2>
+  <ul class="swatch-grid">
+    {% for (name, what) in roles %}
+    <li class="swatch" data-role="{{ name }}"><span class="swatch-chip"></span><code>--{{ name }}</code><span class="hint">{{ what }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="design-section" aria-labelledby="type-title">
+  <h2 id="type-title">Type scale</h2>
+  <ul class="type-scale">
+    {% for (step, sample) in steps %}
+    <li class="type-sample" data-step="{{ step }}"><code>--step-{{ step }}</code><span class="type-specimen">{{ sample }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="design-section" aria-labelledby="controls-title">
+  <h2 id="controls-title">Controls and states</h2>
+  <div class="panel">
+    <div class="button-row">
+      <button type="button" class="primary-button">Primary</button>
+      <button type="button">Default</button>
+      <button type="button" class="quiet-button">Quiet</button>
+      <button type="button" class="danger-button">Danger</button>
+      <button type="button" class="compact">Compact</button>
+      <button type="button" disabled>Disabled</button>
+    </div>
+    <p class="notice notice-ok">A saved change.</p>
+    <p class="notice notice-error">A refused action, with the reason.</p>
+    <p class="sample-badges"><span class="badge">plain</span> <span class="badge badge-accent">admin</span> <span class="badge badge-warn">disabled</span> <span class="chip">{% call icons::icon("check") %}{% endcall %}booked</span> <span class="chip chip-private">{% call icons::icon("lock") %}{% endcall %}private</span> <span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}idea</span></p>
+    <form class="stacked-form" action="/design" method="get">
+      <label class="field">A field <span class="hint">with a hint</span><input type="text" name="sample" placeholder="Placeholder"></label>
+    </form>
+  </div>
+</section>
+
+<section class="design-section" aria-labelledby="trips-title">
+  <h2 id="trips-title">Trip cards</h2>
+  <p class="hint">Each stop's accent comes from its cover photo (milestone 2); these are samples.</p>
+  <ul class="card-grid">
+    {% for s in samples %}
+    <li class="trip-card" data-accent="{{ s.accent }}">
+      <div class="trip-card-cover" aria-hidden="true"><div class="horizon"></div></div>
+      <div class="trip-card-body">
+        <h3>{{ s.place }}</h3>
+        <p class="meta">{{ s.region }} · {{ s.dates }}</p>
+        <p class="chips"><span class="chip">{% call icons::icon("bed") %}{% endcall %}{{ s.nights }}</span></p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="design-section" aria-labelledby="day-title">
+  <h2 id="day-title">A day</h2>
+  <article class="day" data-accent="#c2462e" aria-labelledby="day-sample">
+    <header class="day-head">
+      <p class="day-number">Day 3</p>
+      <h3 id="day-sample">Monday 30 March</h3>
+      <p class="meta">Kyoto · Higashiyama</p>
+    </header>
+    <ol class="timeline">
+      <li class="item" data-kind="transit">
+        <span class="item-time">08:10</span>
+        <span class="item-kind">{% call icons::icon("train") %}{% endcall %}</span>
+        <div class="item-body">
+          <p class="item-title">JR Nara line to Inari</p>
+          <p class="meta">Kyoto Station to Inari · 5 min</p>
+        </div>
+      </li>
+      <li class="item" data-kind="activity">
+        <span class="item-time">08:30</span>
+        <span class="item-kind">{% call icons::icon("pin") %}{% endcall %}</span>
+        <div class="item-body">
+          <p class="item-title">Fushimi Inari Taisha</p>
+          <p class="meta">Thousands of torii up the mountain. Go early, before the crowds.</p>
+        </div>
+      </li>
+      <li class="gap"><span class="gap-label">{% call icons::icon("walk") %}{% endcall %}20 min walk</span></li>
+      <li class="item" data-kind="meal">
+        <span class="item-time">12:30</span>
+        <span class="item-kind">{% call icons::icon("food") %}{% endcall %}</span>
+        <div class="item-body">
+          <p class="item-title">Lunch at a kitsune udon shop</p>
+          <p class="meta">Near the shrine gate</p>
+        </div>
+      </li>
+      <li class="item item-proposed" data-kind="activity">
+        <span class="item-time">15:00</span>
+        <span class="item-kind">{% call icons::icon("sparkle") %}{% endcall %}</span>
+        <div class="item-body">
+          <p class="item-title">Tofuku-ji gardens</p>
+          <p class="meta">Proposed by your agent · 12 min by train from the hotel</p>
+        </div>
+      </li>
+      <li class="item" data-kind="stay">
+        <span class="item-time">18:00</span>
+        <span class="item-kind">{% call icons::icon("bed") %}{% endcall %}</span>
+        <div class="item-body">
+          <p class="item-title">Back at the ryokan</p>
+          <p class="meta"><span class="chip">{% call icons::icon("check") %}{% endcall %}booked</span> <span class="chip chip-private">{% call icons::icon("lock") %}{% endcall %}booking reference</span></p>
+        </div>
+      </li>
+    </ol>
+  </article>
+</section>
+{% endblock %}

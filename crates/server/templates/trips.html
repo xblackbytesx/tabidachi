@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}Trips · Tabidachi{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="hero-title">
+  <div class="horizon" aria-hidden="true"></div>
+  <div class="hero-text">
+    <p class="eyebrow">Trips</p>
+    <h1 id="hero-title">{% if first_name.is_empty() %}Where to next?{% else %}Where to next, {{ first_name }}?{% endif %}</h1>
+    <p class="lede">Bring a trip you already booked, or start with nothing and plan it with an agent you choose. You decide what goes in; the result is an itinerary you can follow at a glance.</p>
+  </div>
+</section>
+
+<section class="panel start-trip" aria-labelledby="start-title">
+  <h2 id="start-title">Start a trip</h2>
+  <form class="start-form" method="post" action="/trips">
+    <label class="field start-place">Where to?
+      <input name="place" required maxlength="200" placeholder="Kyoto" autocomplete="off">
+    </label>
+    <label class="field start-nights">Nights
+      <input name="nights" type="number" min="0" max="365" value="3" inputmode="numeric">
+    </label>
+    <label class="field start-date">From <span class="hint">optional</span>
+      <input name="start" type="date">
+    </label>
+    <button type="submit" class="primary-button">{% call icons::icon("plus") %}{% endcall %}Start</button>
+  </form>
+  <p class="hint">Add more stops, days and plans on the trip itself. Dates can wait.</p>
+  <p class="hint"><a href="/trips/import">{% call icons::icon("upload") %}{% endcall %}Import a trip</a> from Tabidachi v1 or a trip file.</p>
+</section>
+
+<section class="panel start-trip" aria-labelledby="plan-title">
+  <h2 id="plan-title">Not sure where yet? Plan it with an agent</h2>
+  <p class="hint">Say roughly what you want. The trip starts with no stops; an agent you choose suggests a route and you accept each stop or not.</p>
+  <form class="start-form" method="post" action="/trips/blank">
+    <label class="field start-place">Where, roughly
+      <input name="where" maxlength="200" placeholder="Japan, or the Alps" autocomplete="off">
+    </label>
+    <label class="field start-nights">Nights
+      <input name="nights" type="number" min="1" max="365" inputmode="numeric" placeholder="14">
+    </label>
+    <label class="field start-date">When <span class="hint">optional</span>
+      <input name="when" maxlength="200" placeholder="April">
+    </label>
+    <button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Plan it</button>
+  </form>
+</section>
+
+{% if any %}
+{% for g in groups %}
+<section class="trip-group" aria-labelledby="group-{{ loop.index }}">
+  <h2 id="group-{{ loop.index }}">{{ g.title }}</h2>
+  <ul class="card-grid">
+    {% for c in g.cards %}
+    <li class="trip-card" data-accent="{{ c.accent }}">
+      <a class="trip-card-link" href="/trips/{{ c.id }}">
+        <div class="trip-card-cover" aria-hidden="true">{% if let Some(img) = c.cover %}<img class="cover" src="/images/{{ img }}/640" alt="" loading="lazy" decoding="async">{% else %}<div class="horizon"></div>{% endif %}</div>
+        <div class="trip-card-body">
+          <h3>{{ c.title }}</h3>
+          <p class="meta">{{ c.when }}{% if !c.status.is_empty() %} · <strong class="trip-status">{{ c.status }}</strong>{% endif %}</p>
+          <p class="chips">{% if !c.route.is_empty() %}<span class="chip">{% call icons::icon("route") %}{% endcall %}{{ c.route }}</span>{% endif %}<span class="chip">{% call icons::icon("bed") %}{% endcall %}{{ c.nights }}</span></p>
+        </div>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<section class="empty-state" aria-labelledby="empty-title">
+  <h2 id="empty-title">No trips yet</h2>
+  <p>Start one above with just a destination. Then:</p>
+  <ol class="path-list">
+    <li class="path">
+      <span class="path-icon">{% call icons::icon("calendar") %}{% endcall %}</span>
+      <span class="path-text"><strong>Already booked?</strong> Type each plan on its day in one line, such as <code>10:00 Fushimi Inari</code> or <code>KL861 AMS 11:55 KIX 08:35+1</code>.</span>
+    </li>
+    <li class="path">
+      <span class="path-icon">{% call icons::icon("sparkle") %}{% endcall %}</span>
+      <span class="path-text"><strong>No plan yet?</strong> Plan it with an agent of your choice: a route from a few words, then ideas near where you stay. You keep what you like.</span>
+    </li>
+    <li class="path">
+      <span class="path-icon">{% call icons::icon("lock") %}{% endcall %}</span>
+      <span class="path-text"><strong>Your bookings stay yours.</strong> Booking references and flight numbers are stored sealed and shown masked until you ask.</span>
+    </li>
+  </ol>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,32 @@
+{#- Private values of a plan or a stay: masked, revealed one at a time on
+    request. Expects `s` with `trip`, `owner`, `private` and `classes`. -#}
+<section class="sheet-section private" aria-labelledby="private-title">
+  <h3 id="private-title">{% call icons::icon("lock") %}{% endcall %}Private details</h3>
+  <p class="hint">Booking references, flight numbers, addresses. Stored sealed; agents only see them when you allow it.</p>
+  {% if !s.private.is_empty() %}
+  <ul class="private-list">
+    {% for p in s.private %}
+    <li class="private-row">
+      <span class="private-label">{{ p.label }}</span>
+      <span class="private-value"><code>{{ p.masked }}</code></span>
+      <span class="private-actions">
+        <button type="button" class="icon-button" hx-post="/trips/{{ s.trip }}/private/{{ p.id }}/reveal" hx-target="previous .private-value" hx-swap="innerHTML" aria-label="Show {{ p.label|lower }}" title="Show">{% call icons::icon("eye") %}{% endcall %}</button>
+        <form method="post" action="/trips/{{ s.trip }}/private/{{ p.id }}/remove" hx-post="/trips/{{ s.trip }}/private/{{ p.id }}/remove" hx-target="#sheet" hx-swap="innerHTML">
+          <button type="submit" class="icon-button" aria-label="Remove {{ p.label|lower }}" title="Remove">{% call icons::icon("trash") %}{% endcall %}</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form class="inline-form" method="post" action="/trips/{{ s.trip }}/private" hx-post="/trips/{{ s.trip }}/private" hx-target="#sheet" hx-swap="innerHTML">
+    <input type="hidden" name="owner" value="{{ s.owner }}">
+    <label class="field">Kind
+      <select name="class">{% for o in s.classes %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+    </label>
+    <label class="field field-wide">Value
+      <input name="value" required maxlength="1000" autocomplete="off" spellcheck="false">
+    </label>
+    <button type="submit">Add</button>
+  </form>
+</section>

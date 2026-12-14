@@ -1,0 +1,12 @@
+adjusted | Lisbon | It ended on 2027-03-24 but the next stop starts on 2027-03-23; the nights follow the next stop.
+adjusted | Lisbon | The date "sometime late March" is unclear; the day keeps its place.
+adjusted | Porto · 2027-04-30 | This day falls outside the trip; its plans are on the nearest day.
+kept_as_text | Lisbon · day 1 · Pastéis de Belém | The event type "shopping" became a note.
+kept_as_text | Lisbon · day 2 · Sintra | Start "morning" is not a time; kept in the notes.
+kept_as_text | Lisbon · day 2 · Cabo da Roca | The coordinates could not be read; they are in the notes.
+kept_as_text | Porto · day 4 · Train north | The mode "Alfa Pendular" is in the notes.
+kept_as_text | The way home · day 7 · Livraria Lello | Duration "a while" kept in the notes.
+kept_as_text | The way home · day 7 · Livraria Lello | A link that is not a web address is in the notes.
+kept_as_text | Places | Without coordinates: 1 place; the names are in the notes. Search them on the plan to map them.
+dropped | The file | Fields v1 never wrote were ignored: event.rating, trip.budget.
+suggest booking_refs | Lisbon · day 1 · Fado dinner | X7K2QP

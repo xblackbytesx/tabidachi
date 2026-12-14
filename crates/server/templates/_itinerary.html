@@ -1,0 +1,215 @@
+{%- import "_icons.html" as icons -%}
+{%- import "_place.html" as places -%}
+{%- import "_cover.html" as covers -%}
+{#- The route and every stop with its days: what edits re-render. Expects
+    `t` and `oob` (true when swapped out of band). -#}
+<div id="itinerary" class="itinerary" data-trip="{{ t.id }}" data-tab="{{ t.tab }}" hx-headers='{"tabidachi-tab": "{{ t.tab }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  {% if t.editable %}
+  <nav class="view-tabs" aria-label="Views of the trip">
+    <a class="view-tab" href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_route() %} aria-current="page"{% endif %}>{% call icons::icon("route") %}{% endcall %}Route</a>
+    <a class="view-tab" href="/trips/{{ t.id }}?view=days" hx-get="/trips/{{ t.id }}?view=days" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if !t.on_route() %} aria-current="page"{% endif %}>{% call icons::icon("calendar") %}{% endcall %}Days</a>
+  </nav>
+  {% endif %}
+  {% if t.editable && t.on_route() %}
+  {% for p in t.proposals %}{% if p.route > 0 %}
+  <section class="proposal" aria-labelledby="proposal-{{ p.id }}">
+    <p id="proposal-{{ p.id }}"><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> proposes {% if p.open == 1 %}a change{% else %}{{ p.open }} changes{% endif %}: {{ p.summary }}. Route changes show below, dashed{% if p.open > p.route %}; the others in their days{% endif %}.</p>
+    {% if !p.refused.is_empty() %}<details class="proposal-refused"><summary class="meta">{{ p.refused.len() }} it proposed could not be used</summary><ul>{% for r in p.refused %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+    <div class="button-row">
+      <form method="post" action="/trips/{{ t.id }}/proposals/{{ p.id }}/accept" hx-post="/trips/{{ t.id }}/proposals/{{ p.id }}/accept" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="primary-button">{% call icons::icon("check") %}{% endcall %}Accept all</button></form>
+      <form method="post" action="/trips/{{ t.id }}/proposals/{{ p.id }}/dismiss" hx-post="/trips/{{ t.id }}/proposals/{{ p.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
+    </div>
+  </section>
+  {% endif %}{% endfor %}
+  {% include "_route.html" %}
+  {% else %}
+  <nav class="route" aria-label="Stops">
+    {% if t.has_stops() %}
+    <ol class="route-list">
+      {% for s in t.stops %}
+      <li class="route-item" data-accent="{{ s.accent }}"><a class="route-stop" href="#stop-{{ s.id }}"><span class="route-dot" aria-hidden="true"></span>{{ s.name }}<span class="route-nights">{{ s.nights_label }}</span></a></li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    {% if t.editable %}
+    <details class="edit add-stop">
+      <summary class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Add a stop</summary>
+      <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/stops" hx-post="/trips/{{ t.id }}/stops" hx-target="#itinerary" hx-swap="outerHTML">
+        <label class="field">Where
+          <input name="name" required maxlength="200" placeholder="Osaka" autocomplete="off">
+        </label>
+        <div class="field-row">
+          <label class="field">Nights
+            <input name="nights" type="number" min="0" max="365" value="2" inputmode="numeric">
+          </label>
+          {% if t.has_stops() %}
+          <label class="field">Goes
+            <select name="after">
+              {% for s in t.stops %}<option value="{{ s.id }}"{% if loop.last %} selected{% endif %}>after {{ s.name }}</option>{% endfor %}
+              <option value="first">first</option>
+            </select>
+          </label>
+          {% endif %}
+        </div>
+        <div class="button-row"><button type="submit" class="primary-button">Add</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </nav>
+
+  {% if t.editable && t.v1_options > 0 %}
+  <section class="proposal" aria-labelledby="v1-options">
+    <p id="v1-options">Your v1 file had {% if t.v1_options == 1 %}a day option{% else %}{{ t.v1_options }} day options{% endif %} you had not picked; they are in the days' notes. Turn them into idea cards on their stops' boards?</p>
+    <form class="button-row" method="post" action="/trips/{{ t.id }}/v1-options" hx-post="/trips/{{ t.id }}/v1-options" hx-target="#itinerary" hx-swap="outerHTML">
+      <button type="submit" name="turn" value="1" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Turn v1 options into ideas</button>
+      <button type="submit" class="quiet-button">No thanks</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if t.editable %}{% for p in t.proposals %}
+  <section class="proposal" aria-labelledby="proposal-{{ p.id }}">
+    <p id="proposal-{{ p.id }}"><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> proposes {% if p.open == 1 %}a change{% else %}{{ p.open }} changes{% endif %}: {{ p.summary }}.{% if p.route == p.open %} They change the route: <a href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">see Route</a>.{% else if p.route > 0 %} They show in their days, dashed; the route changes on <a href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Route</a>.{% else %} They show in their days, dashed.{% endif %}</p>
+    {% if !p.refused.is_empty() %}<details class="proposal-refused"><summary class="meta">{{ p.refused.len() }} it proposed could not be used</summary><ul>{% for r in p.refused %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+    <div class="button-row">
+      <form method="post" action="/trips/{{ t.id }}/proposals/{{ p.id }}/accept" hx-post="/trips/{{ t.id }}/proposals/{{ p.id }}/accept" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="primary-button">{% call icons::icon("check") %}{% endcall %}Accept all</button></form>
+      <form method="post" action="/trips/{{ t.id }}/proposals/{{ p.id }}/dismiss" hx-post="/trips/{{ t.id }}/proposals/{{ p.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
+    </div>
+  </section>
+  {% endfor %}{% endif %}
+
+  {% for s in t.stops %}
+  <section class="stop" id="stop-{{ s.id }}" data-accent="{{ s.accent }}" aria-labelledby="stop-title-{{ s.id }}">
+    <header class="stop-banner{% if s.cover.is_some() %} has-cover{% endif %}">
+      {% if let Some(c) = s.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
+      <div class="stop-banner-text">
+        <p class="eyebrow">Stop {{ s.number }} · {{ s.dates }}</p>
+        <h2 id="stop-title-{{ s.id }}">{{ s.name }}</h2>
+        <p class="stop-facts">{{ s.nights_label }}{% if !s.place.is_empty() %} · {{ s.place }}{% endif %}{% if !s.tz.is_empty() %} · {{ s.tz }}{% endif %}</p>
+        {% if t.editable %}{% if let Some(z) = s.tz_suggestion %}
+        <form class="tz-suggest" method="post" action="/trips/{{ t.id }}/stops/{{ s.id }}/tz" hx-post="/trips/{{ t.id }}/stops/{{ s.id }}/tz" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="tz" value="{{ z }}">
+          <span>Times here are local. Use {{ z }}?</span>
+          <button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Use it</button>
+        </form>
+        {% endif %}{% endif %}
+      </div>
+      {% if let Some(st) = s.stay %}
+      {% if t.editable %}<a class="stay-card" href="/trips/{{ t.id }}?stay={{ s.id }}" hx-get="/trips/{{ t.id }}/stops/{{ s.id }}/stay" hx-target="#sheet" hx-push-url="false">{% else %}<div class="stay-card">{% endif %}
+        <span class="stay-icon">{% call icons::icon("bed") %}{% endcall %}</span>
+        <span class="stay-text">
+          <strong>{{ st.name }}</strong>
+          <span class="meta">{{ st.status }}{% if !st.provider.is_empty() %} · {{ st.provider }}{% endif %}{% if !st.check_in.is_empty() %} · in {{ st.check_in }}{% endif %}{% if !st.check_out.is_empty() %} · out {{ st.check_out }}{% endif %}</span>
+          {% if !st.private.is_empty() %}<span class="chips">{% for p in st.private %}<span class="chip chip-private">{% call icons::icon("lock") %}{% endcall %}{{ p.label|lower }}{% if !t.editable %} {{ p.masked }}{% endif %}</span>{% endfor %}</span>{% endif %}
+        </span>
+      {% if t.editable %}</a>{% else %}</div>{% endif %}
+      {% else %}{% if t.editable %}
+      <a class="stay-card stay-empty" href="/trips/{{ t.id }}?stay={{ s.id }}" hx-get="/trips/{{ t.id }}/stops/{{ s.id }}/stay" hx-target="#sheet" hx-push-url="false">
+        <span class="stay-icon">{% call icons::icon("bed") %}{% endcall %}</span>
+        <span class="stay-text"><strong>Where you sleep</strong><span class="meta">Add the hotel, check-in and the booking</span></span>
+      </a>
+      {% endif %}{% endif %}
+      {% if t.editable %}
+      <div class="stop-tools">
+      <a class="quiet-button" href="/trips/{{ t.id }}?ask=stop&amp;on={{ s.id }}" hx-get="/trips/{{ t.id }}/ask?focus=stop&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
+      <details class="edit stop-edit">
+        <summary class="quiet-button">{% call icons::icon("settings") %}{% endcall %}Stop</summary>
+        <div class="button-row">
+          <a class="quiet-button" href="/trips/{{ t.id }}?cover={{ s.id }}" hx-get="/trips/{{ t.id }}/stops/{{ s.id }}/cover" hx-target="#sheet" hx-push-url="false">{% call icons::icon("image") %}{% endcall %}{% if s.cover.is_some() %}Change the photo{% else %}Add a photo{% endif %}</a>
+        </div>
+        <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/stops/{{ s.id }}" hx-post="/trips/{{ t.id }}/stops/{{ s.id }}" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="v" value="{{ s.version }}">
+          <label class="field">Name
+            <input name="name" value="{{ s.name }}" required maxlength="200">
+          </label>
+          <div class="field-row">
+            <label class="field">Nights
+              <input name="nights" type="number" min="0" max="365" value="{{ s.nights }}" inputmode="numeric">
+            </label>
+            <label class="field">Time zone
+              <input name="tz" value="{{ s.tz }}" list="zones" placeholder="Asia/Tokyo" autocomplete="off">
+            </label>
+          </div>
+          <p class="hint">Fewer nights remove days from the end of this stop; a day with plans is kept until you move them.</p>
+          <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+        </form>
+        <div class="stop-place">
+          <p class="field-label">On the map</p>
+          {% call places::field(s.place_field) %}{% endcall %}
+        </div>
+        <div class="button-row stop-moves">
+          {% if let Some(after) = s.earlier_after %}
+          <form method="post" action="/trips/{{ t.id }}/stops/{{ s.id }}/move" hx-post="/trips/{{ t.id }}/stops/{{ s.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
+            <input type="hidden" name="after" value="{% if let Some(a) = after %}{{ a }}{% endif %}">
+            <button type="submit" class="quiet-button">{% call icons::icon("up") %}{% endcall %}Earlier</button>
+          </form>
+          {% endif %}
+          {% if let Some(after) = s.later_after %}
+          <form method="post" action="/trips/{{ t.id }}/stops/{{ s.id }}/move" hx-post="/trips/{{ t.id }}/stops/{{ s.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
+            <input type="hidden" name="after" value="{{ after }}">
+            <button type="submit" class="quiet-button">{% call icons::icon("down") %}{% endcall %}Later</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/trips/{{ t.id }}/stops/{{ s.id }}/remove" hx-post="/trips/{{ t.id }}/stops/{{ s.id }}/remove" hx-target="#itinerary" hx-swap="outerHTML">
+            <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove stop</button>
+          </form>
+        </div>
+      </details>
+      </div>
+      {% endif %}
+    </header>
+    {% if t.editable && !s.ideas.is_empty() %}
+    <section class="ideas" aria-labelledby="ideas-{{ s.id }}">
+      <h3 id="ideas-{{ s.id }}">{% call icons::icon("sparkle") %}{% endcall %}Ideas for {{ s.name }}</h3>
+      <ul class="idea-list">
+        {% for c in s.ideas %}
+        <li class="idea{% if c.kept %} idea-kept{% endif %}" id="idea-{{ c.id }}" data-idea="{{ c.id }}" draggable="true">
+          {% if let Some(img) = c.image %}<img class="idea-photo" src="/images/{{ img }}/640" width="640" height="360" alt="" loading="lazy" decoding="async">{% endif %}
+          <div class="idea-body">
+            <p class="chips"><span class="chip chip-idea">{{ c.kind }}</span>{% if !c.minutes.is_empty() %}<span class="chip">{{ c.minutes }}</span>{% endif %}{% if c.kept %}<span class="chip">kept</span>{% endif %}</p>
+            <p class="idea-title">{{ c.title }}</p>
+            {% if !c.place.is_empty() %}<p class="meta idea-place">{% call icons::icon("pin") %}{% endcall %}{{ c.place }}</p>{% endif %}
+            {% if !c.why.is_empty() %}<p class="idea-why">{{ c.why }}</p>{% endif %}
+            {% if !c.notes.is_empty() %}<p class="meta">{{ c.notes }}</p>{% endif %}
+            {% if !c.source.is_empty() %}<p class="meta">From {{ c.source }}</p>{% endif %}
+          </div>
+          <div class="idea-actions">
+            {% if !c.days.is_empty() %}
+            <form class="inline-form" method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/place" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/place" hx-target="#itinerary" hx-swap="outerHTML">
+              <label class="field">Put on <select name="day">{% for (did, label) in c.days %}<option value="{{ did }}">{{ label }}</option>{% endfor %}</select></label>
+              <button type="submit" class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Put on</button>
+            </form>
+            {% endif %}
+            <div class="button-row">
+              {% if !c.kept %}<form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">Keep for later</button></form>{% endif %}
+              <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if let Some(m) = s.map %}
+    <figure class="map stop-map">
+      <img src="{{ t.maps_base }}/maps/stop/{{ s.id }}?v={{ m.key }}" width="{{ m.spec.width }}" height="{{ m.spec.height }}" loading="lazy" decoding="async" alt="Map of {{ s.name }}: the stop, where you sleep, and the places of its plans">
+      <figcaption class="map-credit">{% if t.editable %}<a href="/settings#about-title">© OpenStreetMap contributors</a>{% else %}© OpenStreetMap contributors{% endif %}</figcaption>
+    </figure>
+    {% endif %}
+    {% if s.days.is_empty() %}
+    <p class="hint stop-passing">Passing through: no nights here, so no days of its own.</p>
+    {% else %}
+    <div class="days">
+      {% for d in s.days %}{% include "_day.html" %}{% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% if let Some(d) = t.home %}
+  <section class="stop stop-home" aria-label="The way home">
+    <div class="days">{% include "_day.html" %}</div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>

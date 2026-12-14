@@ -1,0 +1,185 @@
+{
+  "schemaVersion": "1.0",
+  "title": "Kansai in spring",
+  "startDate": "2027-04-01",
+  "endDate": "2027-04-06",
+  "homeLocation": "Utrecht",
+  "timezone": "Asia/Tokyo",
+  "legs": [
+    {
+      "sequence": 1,
+      "destination": "Kyoto",
+      "region": "Kansai",
+      "startDate": "2027-04-01",
+      "endDate": "2027-04-04",
+      "notes": "Cherry blossom should peak this week.",
+      "coverImageURL": "/uploads/covers/kyoto.jpg",
+      "coverImageCredit": "Photo: someone",
+      "accommodation": {
+        "name": "Hotel Kanra Kyoto",
+        "neighborhood": "Shimogyo",
+        "address": "190 Kitamachi, Shimogyo Ward, Kyoto",
+        "checkIn": "15:00",
+        "checkOut": "11:00",
+        "bookingReference": "4021-338-1170"
+      },
+      "days": [
+        {
+          "date": "2027-04-01",
+          "type": "arrival",
+          "events": [
+            {
+              "sequence": 1,
+              "type": "transit",
+              "title": "Flight to Osaka",
+              "startTime": "21:05",
+              "endTime": "15:55",
+              "transportMode": "flight",
+              "carrier": "KLM",
+              "flightNumber": "KL867",
+              "trackFlight": true,
+              "departure": { "location": "Amsterdam Schiphol", "code": "AMS", "latitude": "52.3105", "longitude": "4.7683" },
+              "arrival": { "location": "Kansai International", "code": "KIX", "latitude": "34.4320", "longitude": "135.2304" }
+            },
+            {
+              "sequence": 2,
+              "type": "accommodation",
+              "title": "Check in at Hotel Kanra",
+              "startTime": "16:00",
+              "checkIn": true
+            }
+          ]
+        },
+        {
+          "date": "2027-04-02",
+          "label": "Southern shrines",
+          "events": [
+            {
+              "sequence": 1,
+              "type": "activity",
+              "title": "Fushimi Inari",
+              "startTime": "08:00",
+              "duration": "3h",
+              "location": "Fushimi Inari-taisha",
+              "address": "68 Fukakusa Yabunouchicho, Fushimi Ward",
+              "latitude": "34.9671",
+              "longitude": "135.7727",
+              "url": "https://inari.jp",
+              "imageURL": "/uploads/events/inari.jpg",
+              "notes": "Go early, before the crowds."
+            },
+            {
+              "sequence": 2,
+              "type": "activity",
+              "title": "Lunch at Nishiki Market",
+              "startTime": "12:30",
+              "location": "Nishiki Market",
+              "latitude": "35.0050",
+              "longitude": "135.7649"
+            },
+            {
+              "sequence": 3,
+              "type": "activity",
+              "title": "Kiyomizu-dera evening illumination",
+              "startTime": "18:30",
+              "ticketRequired": true,
+              "optional": true,
+              "location": "Kiyomizu-dera"
+            }
+          ]
+        },
+        {
+          "date": "2027-04-03",
+          "type": "flexible",
+          "events": [],
+          "options": [
+            {
+              "sequence": 1,
+              "title": "Arashiyama",
+              "location": "West Kyoto",
+              "selected": true,
+              "events": [
+                { "sequence": 1, "type": "activity", "title": "Bamboo grove", "startTime": "09:00", "latitude": "35.0170", "longitude": "135.6713" }
+              ]
+            },
+            {
+              "sequence": 2,
+              "title": "Nara day trip",
+              "description": "Deer park and Todai-ji.",
+              "events": [
+                { "sequence": 1, "type": "transit", "title": "Train to Nara", "startTime": "09:30" }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-04-04",
+          "type": "travel",
+          "events": [
+            {
+              "sequence": 1,
+              "type": "transit",
+              "title": "Kyoto to Osaka",
+              "startTime": "10:15",
+              "endTime": "10:45",
+              "transportMode": "shinkansen",
+              "departure": { "location": "Kyoto Station", "code": "" },
+              "arrival": { "location": "Shin-Osaka" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sequence": 2,
+      "destination": "Osaka",
+      "startDate": "2027-04-04",
+      "endDate": "2027-04-06",
+      "accommodation": {
+        "name": "Cross Hotel Osaka",
+        "checkIn": "15:00",
+        "checkOut": "11:00"
+      },
+      "days": [
+        {
+          "date": "2027-04-04",
+          "events": [
+            { "sequence": 1, "type": "activity", "title": "Dinner in Dotonbori", "startTime": "19:00", "bookingReference": "TBL88213", "notes": "Call +81 6 6211 0000 if late." }
+          ]
+        },
+        {
+          "date": "2027-04-05",
+          "events": [
+            { "sequence": 1, "type": "activity", "title": "Osaka Castle", "startTime": "10:00", "latitude": 34.6873, "longitude": 135.5262 }
+          ]
+        },
+        {
+          "date": "2027-04-06",
+          "type": "departure",
+          "events": [
+            {
+              "sequence": 1,
+              "type": "transit",
+              "title": "Flight home",
+              "startTime": "10:25",
+              "endTime": "16:00",
+              "transportMode": "flight",
+              "flightNumber": "KL868",
+              "departure": { "location": "Kansai International", "code": "KIX" },
+              "arrival": { "location": "Amsterdam Schiphol", "code": "AMS" }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "phrasebooks": [
+    {
+      "language": "Japanese",
+      "phrases": [
+        { "category": "Greetings", "english": "Hello", "local": "こんにちは", "pronunciation": "konnichiwa" },
+        { "category": "Dining", "english": "The bill, please", "local": "お会計お願いします", "pronunciation": "okaikei onegaishimasu" }
+      ]
+    }
+  ]
+}

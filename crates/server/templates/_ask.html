@@ -1,0 +1,41 @@
+{#- The agent panel inside the sheet. Expects `s` (AskSheet). -#}
+  <header class="sheet-head">
+    <h2 id="sheet-title">Ask about {{ s.about }}</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  {% if let Some(a) = s.agent %}
+  <form class="stacked-form sheet-section ask-form" method="post" action="/trips/{{ s.trip }}/ask" hx-post="/trips/{{ s.trip }}/ask" hx-target="#sheet">
+    <input type="hidden" name="focus" value="{{ s.focus }}">
+    {% if let Some(on) = s.on %}<input type="hidden" name="on" value="{{ on }}">{% endif %}
+    {% if s.agents.len() > 1 %}
+    <label class="field">Agent
+      <select name="agent">{% for o in s.agents %}<option value="{{ o.id }}"{% if o.selected %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select>
+    </label>
+    {% else %}{% for o in s.agents %}<input type="hidden" name="agent" value="{{ o.id }}">{% endfor %}{% endif %}
+    <p class="meta">{{ a.name }}: {{ a.facts }}.</p>
+    <div class="chips ask-presets">
+      {% for p in s.presets %}<button type="button" class="chip chip-idea" data-fill="ask-words-{{ s.trip }}" data-text="{{ p }}">{{ p }}</button>{% endfor %}
+    </div>
+    <label class="field">What would you like?
+      <textarea name="words" id="ask-words-{{ s.trip }}" rows="3" maxlength="1000" required placeholder="{% if let Some(p) = s.presets.first() %}{{ p }}{% endif %}"></textarea>
+    </label>
+    <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Ask</button></div>
+    <p class="hint">{{ a.warning }}</p>
+  </form>
+  {% else %}
+  <div class="callout sheet-section">
+    <p><strong>No agent yet.</strong> Bring your own: a local model, a cloud service or a Hermes agent. It only proposes; you decide.</p>
+    <p><a class="primary-button" href="/settings/agents/new">Add an agent</a></p>
+  </div>
+  {% endif %}
+  {% if let Some(r) = s.run %}{% include "_run.html" %}{% endif %}
+  {% if !s.earlier.is_empty() %}
+  <section class="sheet-section" aria-labelledby="earlier-asks">
+    <h3 id="earlier-asks">Earlier asks</h3>
+    <ul class="rows">
+      {% for e in s.earlier %}
+      <li class="row"><div class="row-main"><a class="row-title" href="/trips/{{ s.trip }}?ask={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-get="/trips/{{ s.trip }}/ask?focus={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-target="#sheet" hx-push-url="false">{{ e.ask }}</a><span class="meta">{{ e.agent }} · {{ e.when }} · {{ e.status_label }}</span></div></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}

@@ -1,0 +1,9 @@
+dropped | The trip | Home (Utrecht) has no place in v2 yet.
+adjusted | Kyoto | The option "Nara day trip" is in the day's notes.
+adjusted | Kyoto · day 1 · Flight to Osaka | Arrives before it leaves, so it now arrives the next day (+1).
+adjusted | Osaka · day 4 | Two v1 days fell on this date; their plans are together.
+dropped | Covers | Covers left behind: 1 picture (v1 serves them only behind its sign-in); look up new ones per stop.
+dropped | Pictures | Plan pictures left behind: 1; v2 has none yet.
+dropped | Flights | Flight tracking was on for 1 flight; v2 has no tracking yet.
+kept_as_text | Places | Without coordinates: 1 place; the names are in the notes. Search them on the plan to map them.
+suggest contacts | Osaka · day 4 · Dinner in Dotonbori | +81 6 6211 0000

@@ -1,0 +1,1036 @@
+//! The agent panel (AGENTS.md, milestone 4, "The panel"): opened as the
+//! sheet from what you are looking at, with preset asks you can edit, the
+//! run as it streams (server-sent events of rendered HTML, inserted by
+//! app.js), and "What it was sent".
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::time::Duration;
+
+use askama::Template;
+use axum::Form;
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use serde_json::Value;
+use tabidachi_core::agent::Focus;
+use tabidachi_core::trip::Trip;
+use uuid::Uuid;
+
+use super::session::WebUser;
+use super::trip::{Sheet, SheetPart};
+use super::{Nav, html, is_htmx};
+use crate::AppState;
+use crate::desk::agents::{self, Agent};
+use crate::desk::run::{self, Line, Live, Question, StartError, Transcript};
+use crate::error::Error;
+use crate::trips;
+
+type Page = Result<Response, Error>;
+
+pub struct AgentOption {
+    pub id: Uuid,
+    pub name: String,
+    pub selected: bool,
+}
+
+pub struct LineView {
+    pub class: &'static str,
+    pub text: String,
+}
+
+pub struct QuestionView {
+    pub question: String,
+    pub answers: Vec<(usize, String)>,
+    pub chosen: Option<String>,
+}
+
+/// One run as the panel shows it.
+pub struct RunView {
+    pub trip: Uuid,
+    pub id: Uuid,
+    pub agent: String,
+    pub ask: String,
+    pub status: String,
+    pub status_label: &'static str,
+    pub paragraphs: Vec<String>,
+    pub lines: Vec<LineView>,
+    pub error: Option<String>,
+    pub question: Option<QuestionView>,
+    pub live: bool,
+    pub when: String,
+    /// The panel's address, fetched again when the run ends.
+    pub panel: String,
+}
+
+#[derive(Template)]
+#[template(path = "_run.html")]
+pub struct RunPart {
+    pub r: RunView,
+}
+
+pub struct RunRow {
+    pub id: Uuid,
+    pub ask: String,
+    pub agent: String,
+    pub status_label: &'static str,
+    pub when: String,
+}
+
+pub struct AskSheet {
+    pub trip: Uuid,
+    pub focus: &'static str,
+    pub on: Option<Uuid>,
+    pub about: String,
+    pub agents: Vec<AgentOption>,
+    pub agent: Option<AgentInfo>,
+    pub presets: Vec<String>,
+    pub run: Option<RunView>,
+    pub earlier: Vec<RunRow>,
+}
+
+pub struct AgentInfo {
+    pub name: String,
+    pub facts: String,
+    pub warning: &'static str,
+}
+
+fn status_label(s: &str) -> &'static str {
+    match s {
+        "running" => "Working",
+        "asking" => "Waiting for your answer",
+        "done" => "Done",
+        "failed" => "Did not finish",
+        "stopped" => "Stopped",
+        _ => "",
+    }
+}
+
+fn paragraphs(text: &str) -> Vec<String> {
+    tabidachi_core::agent::proposal::prose_of(text)
+        .split("\n\n")
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+fn line_views(lines: &[Line]) -> Vec<LineView> {
+    lines
+        .iter()
+        .map(|l| match l {
+            Line::Tool(t) => LineView { class: "run-line", text: t.clone() },
+            Line::Refused(t) => LineView { class: "run-line run-refused", text: t.clone() },
+            Line::Declined(t) => LineView { class: "run-line run-refused", text: t.clone() },
+            Line::Result(t) => LineView { class: "run-line run-result", text: t.clone() },
+        })
+        .collect()
+}
+
+/// What a focus is called in the panel, and its presets.
+fn about(trip: &Trip, focus: Focus) -> Option<(String, Vec<String>)> {
+    Some(match focus {
+        Focus::Trip => (
+            "the whole trip".into(),
+            vec![
+                "Look over the trip: anything missing, or a day that is too full?".into(),
+                "Day trip ideas from the places where I stay".into(),
+            ],
+        ),
+        Focus::Route => {
+            let mut p = Vec::new();
+            if trip.route().is_empty() {
+                p.push("Suggest a route".to_string());
+            } else {
+                p.push("Is this route realistic?".into());
+                p.push("Fewer hotel changes".into());
+            }
+            if let Some(n) = trip.brief.nights {
+                p.push(match trip.brief.nights_max {
+                    Some(m) => format!("Fit it into {n} to {m} nights"),
+                    None => format!("Fit it into about {n} nights"),
+                });
+            }
+            p.push("Add a base for day trips".into());
+            ("the route".into(), p)
+        }
+        Focus::Stop(s) => {
+            let n = trip.stop(s).filter(|s| !s.deleted)?.name.trim().to_string();
+            (
+                n.clone(),
+                vec![
+                    format!("Ideas for {n} that fit me"),
+                    "Things to do near where I stay".into(),
+                    format!("A rainy day in {n}"),
+                    "Where to eat near where I stay".into(),
+                ],
+            )
+        }
+        Focus::Day(d) => {
+            let day = trip.ordered_days().into_iter().find(|x| x.id == d)?;
+            let name = match trip.date_of(day) {
+                Some(date) => format!("Day {}, {}", day.index + 1, date.strftime("%a %-d %b")),
+                None => format!("Day {}", day.index + 1),
+            };
+            (
+                name,
+                vec![
+                    "Fill this day".into(),
+                    "Fill the afternoon".into(),
+                    "Something for the evening".into(),
+                    "A slower version of this day".into(),
+                ],
+            )
+        }
+        Focus::Item(i) => {
+            let t = trip.item(i).filter(|i| !i.deleted)?.title.trim().to_string();
+            (
+                t.clone(),
+                vec![
+                    format!("Alternatives to {t}"),
+                    format!("What else is near {t}"),
+                    format!("Where to eat near {t}"),
+                ],
+            )
+        }
+    })
+}
+
+type RunDbRow =
+    (Uuid, String, String, String, Option<String>, String, Option<Value>, jiff_sqlx::Timestamp, String, Option<Uuid>);
+
+async fn run_rows(st: &AppState, trip: Uuid, focus: Focus) -> Result<Vec<RunDbRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, agent_name, ask, status, error, note, question, started_at, focus_kind, focus_id FROM agent_runs \
+         WHERE trip = $1 AND focus_kind = $2 AND focus_id IS NOT DISTINCT FROM $3 ORDER BY started_at DESC, id LIMIT 12",
+    )
+    .bind(trip)
+    .bind(focus.as_str())
+    .bind(focus.id())
+    .fetch_all(&st.pool)
+    .await
+}
+
+fn when(t: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
+    t.to_zoned_datetime(tz.clone()).strftime("%-d %b, %H:%M").to_string()
+}
+
+fn view_of(st: &AppState, trip: Uuid, row: &RunDbRow, tz: &jiff::tz::TimeZone) -> RunView {
+    let (id, agent, ask, status, error, note, question, started, kind, on) = row;
+    let live: Option<Live> = st.desk.running.lock().ok().and_then(|m| m.get(id).map(|r| r.live.borrow().clone()));
+    let q: Option<Question> = question.clone().and_then(|q| serde_json::from_value(q).ok());
+    let (text, lines) = match &live {
+        Some(l) => (l.note.clone(), l.lines.clone()),
+        None => (note.clone(), Vec::new()),
+    };
+    RunView {
+        trip,
+        id: *id,
+        agent: agent.clone(),
+        ask: ask.clone(),
+        status: status.clone(),
+        status_label: status_label(status),
+        paragraphs: paragraphs(&text),
+        lines: line_views(&lines),
+        error: error.clone(),
+        question: q.map(|q| QuestionView {
+            chosen: q.chosen.and_then(|c| q.answers.get(c).cloned()),
+            answers: q.answers.into_iter().enumerate().collect(),
+            question: q.question,
+        }),
+        live: live.is_some() && status == "running",
+        when: when(started.to_jiff(), tz),
+        panel: panel_url(trip, kind, *on, *id),
+    }
+}
+
+/// The lines of a finished run come from its transcript.
+async fn with_lines(st: &AppState, user: Uuid, mut v: RunView) -> RunView {
+    if !v.live
+        && v.lines.is_empty()
+        && let Ok(Some(t)) = run::transcript(st, user, v.trip, v.id).await
+    {
+        v.lines = line_views(&t.lines);
+    }
+    v
+}
+
+pub async fn ask_sheet(
+    st: &AppState,
+    user: &WebUser,
+    trip: &Trip,
+    focus: Focus,
+    agent: Option<Uuid>,
+    run: Option<Uuid>,
+) -> Result<Option<AskSheet>, Error> {
+    let Some((about, presets)) = about(trip, focus) else { return Ok(None) };
+    run::settle(st, trip.id).await?;
+    let list = agents::list(&st.pool, user.account.id).await?;
+    let chosen: Option<&Agent> = agent.and_then(|a| list.iter().find(|x| x.id == a)).or(list.first());
+    let tz = &user.account.tz;
+    let rows = run_rows(st, trip.id, focus).await?;
+    // The run shown: the one asked for, else one still going or waiting.
+    let current =
+        rows.iter().find(|r| Some(r.0) == run).or_else(|| rows.iter().find(|r| r.3 == "running" || r.3 == "asking"));
+    let run_view = match current {
+        Some(r) => Some(with_lines(st, user.account.id, view_of(st, trip.id, r, tz)).await),
+        None => None,
+    };
+    let shown = run_view.as_ref().map(|r| r.id);
+    Ok(Some(AskSheet {
+        trip: trip.id,
+        focus: focus.as_str(),
+        on: focus.id(),
+        about,
+        agents: list
+            .iter()
+            .map(|a| AgentOption { id: a.id, name: a.name.clone(), selected: Some(a.id) == chosen.map(|c| c.id) })
+            .collect(),
+        agent: chosen.map(|a| AgentInfo { name: a.name.clone(), facts: a.facts(), warning: a.warning() }),
+        presets,
+        run: run_view,
+        earlier: rows
+            .iter()
+            .filter(|r| Some(r.0) != shown)
+            .map(|r| RunRow {
+                id: r.0,
+                ask: r.2.clone(),
+                agent: r.1.clone(),
+                status_label: status_label(&r.3),
+                when: when(r.7.to_jiff(), tz),
+            })
+            .collect(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct AskQuery {
+    focus: String,
+    on: Option<Uuid>,
+    agent: Option<Uuid>,
+    run: Option<Uuid>,
+}
+
+fn panel_url(trip: Uuid, kind: &str, on: Option<Uuid>, run: Uuid) -> String {
+    let on = on.map(|o| format!("&on={o}")).unwrap_or_default();
+    format!("/trips/{trip}/ask?focus={kind}{on}&run={run}")
+}
+
+fn focus_of(kind: &str, on: Option<Uuid>) -> Result<Focus, Error> {
+    Focus::parse(kind, on).ok_or(Error::NotFound)
+}
+
+fn page_url(trip: Uuid, focus: Focus, run: Option<Uuid>) -> String {
+    let mut u = format!("/trips/{trip}?ask={}", focus.as_str());
+    if let Some(on) = focus.id() {
+        u.push_str(&format!("&on={on}"));
+    }
+    if let Some(r) = run {
+        u.push_str(&format!("&run={r}"));
+    }
+    u
+}
+
+/// The panel: a fragment for HTMX, the trip page with it open otherwise.
+pub async fn panel(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<AskQuery>,
+) -> Page {
+    let focus = focus_of(&q.focus, q.on)?;
+    if !is_htmx(&headers) {
+        return Ok(Redirect::to(&page_url(id, focus, q.run)).into_response());
+    }
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let sheet = ask_sheet(&st, &user, &trip, focus, q.agent, q.run).await?.ok_or(Error::NotFound)?;
+    html(SheetPart { sheet: Some(Sheet::Ask(sheet)) })
+}
+
+async fn answer_panel(
+    st: &AppState,
+    user: &WebUser,
+    headers: &HeaderMap,
+    trip: Uuid,
+    focus: Focus,
+    run: Option<Uuid>,
+) -> Page {
+    if !is_htmx(headers) {
+        return Ok(Redirect::to(&page_url(trip, focus, run)).into_response());
+    }
+    let t = trips::owned(&st.pool, user.account.id, trip).await?.ok_or(Error::NotFound)?;
+    let sheet = ask_sheet(st, user, &t, focus, None, run).await?.ok_or(Error::NotFound)?;
+    html(SheetPart { sheet: Some(Sheet::Ask(sheet)) })
+}
+
+fn start_error(e: StartError) -> Error {
+    match e {
+        StartError::NotFound => Error::NotFound,
+        StartError::Refused(m) => Error::BadRequest(m),
+        StartError::Db(e) => Error::Db(e),
+    }
+}
+
+pub async fn ask(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    let on = f.get("on").and_then(|v| v.parse().ok());
+    let focus = focus_of(f.get("focus").map(String::as_str).unwrap_or(""), on)?;
+    let agent = f.get("agent").and_then(|v| v.parse().ok());
+    let words = f.get("words").map(String::as_str).unwrap_or("");
+    let run = run::start(&st, user.account.id, id, agent, focus, words).await.map_err(start_error)?;
+    answer_panel(&st, &user, &headers, id, focus, Some(run)).await
+}
+
+async fn run_focus(st: &AppState, user: Uuid, trip: Uuid, run: Uuid) -> Result<Focus, Error> {
+    let row: Option<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT r.focus_kind, r.focus_id FROM agent_runs r JOIN trips t ON t.id = r.trip \
+         WHERE r.id = $1 AND r.trip = $2 AND t.owner = $3",
+    )
+    .bind(run)
+    .bind(trip)
+    .bind(user)
+    .fetch_optional(&st.pool)
+    .await?;
+    let (k, on) = row.ok_or(Error::NotFound)?;
+    focus_of(&k, on)
+}
+
+pub async fn stop(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let focus = run_focus(&st, user.account.id, id, run).await?;
+    run::stop(&st, user.account.id, id, run).await?;
+    answer_panel(&st, &user, &headers, id, focus, Some(run)).await
+}
+
+pub async fn answer(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    let focus = run_focus(&st, user.account.id, id, run).await?;
+    let chosen: usize = f.get("choice").and_then(|c| c.parse().ok()).ok_or_else(|| Error::bad("Pick an answer."))?;
+    run::answer(&st, user.account.id, id, run, chosen).await.map_err(start_error)?;
+    answer_panel(&st, &user, &headers, id, focus, Some(run)).await
+}
+
+/// The run as it goes: an `update` event with the rendered run whenever it
+/// changes (at most a few a second), then `done`. A run that is not going
+/// answers `done` at once.
+pub async fn events(State(st): State<AppState>, user: WebUser, Path((id, run)): Path<(Uuid, Uuid)>) -> Page {
+    run_focus(&st, user.account.id, id, run).await?;
+    let rx = st.desk.running.lock().ok().and_then(|m| m.get(&run).map(|r| r.live.subscribe()));
+    let base = sqlx::query_as::<_, (String, String, String, Option<Uuid>)>(
+        "SELECT agent_name, ask, focus_kind, focus_id FROM agent_runs WHERE id = $1",
+    )
+    .bind(run)
+    .fetch_one(&st.pool)
+    .await?;
+    let tz = user.account.tz.clone();
+    let render = move |l: &Live| -> String {
+        let v = RunView {
+            trip: id,
+            id: run,
+            agent: base.0.clone(),
+            ask: base.1.clone(),
+            status: "running".into(),
+            status_label: status_label("running"),
+            paragraphs: paragraphs(&l.note),
+            lines: line_views(&l.lines),
+            error: None,
+            question: None,
+            live: true,
+            when: when(jiff::Timestamp::now(), &tz),
+            panel: panel_url(id, &base.2, base.3, run),
+        };
+        RunPart { r: v }.render().unwrap_or_default()
+    };
+    let stream = futures_util::stream::unfold((rx, false), move |(rx, ended)| {
+        let render = render.clone();
+        async move {
+            if ended {
+                return None;
+            }
+            let Some(mut rx) = rx else {
+                return Some((Ok::<_, Infallible>(Event::default().event("done").data("done")), (None, true)));
+            };
+            // Coalesce bursts of tokens into one update.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let changed = rx.changed().await;
+            let l = rx.borrow_and_update().clone();
+            if changed.is_err() || l.done {
+                return Some((Ok(Event::default().event("done").data("done")), (None, true)));
+            }
+            let html = render(&l);
+            Some((Ok(Event::default().event("update").data(html)), (Some(rx), false)))
+        }
+    });
+    let mut r = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
+    r.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
+    // Proxies must not buffer or compress it (Traefik: see deploy/README.md).
+    r.headers_mut().insert("x-accel-buffering", axum::http::HeaderValue::from_static("no"));
+    Ok(r)
+}
+
+pub struct SentMessage {
+    pub role: &'static str,
+    pub text: String,
+    pub calls: Vec<String>,
+}
+
+#[derive(Template)]
+#[template(path = "run_sent.html")]
+struct SentPage {
+    nav: Option<Nav>,
+    title: String,
+    agent: String,
+    ask: String,
+    sees: String,
+    back: String,
+    messages: Vec<SentMessage>,
+}
+
+/// "What it was sent": every message of the run in order, as the agent
+/// got them (tool results included), and its answers.
+pub async fn sent(State(st): State<AppState>, user: WebUser, Path((id, run)): Path<(Uuid, Uuid)>) -> Page {
+    let focus = run_focus(&st, user.account.id, id, run).await?;
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let (agent, ask, agent_id): (String, String, Option<Uuid>) =
+        sqlx::query_as("SELECT agent_name, ask, agent FROM agent_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&st.pool)
+            .await?;
+    let t: Transcript = run::transcript(&st, user.account.id, id, run).await?.unwrap_or_default();
+    let sees = match agent_id {
+        Some(a) => {
+            agents::get(&st.pool, user.account.id, a).await?.map(|a| agents::sees(&a.classes)).unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    let messages = t
+        .messages
+        .iter()
+        .map(|m| {
+            let role = match m["role"].as_str() {
+                Some("system") => "The rules it was given",
+                Some("user") => "What it was sent",
+                Some("assistant") => "What it answered",
+                Some("tool") => "What a tool gave back",
+                _ => "Message",
+            };
+            let calls = m["tool_calls"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    format!(
+                        "{}({})",
+                        c["function"]["name"].as_str().unwrap_or("?"),
+                        c["function"]["arguments"].as_str().unwrap_or("")
+                    )
+                })
+                .collect();
+            SentMessage { role, text: m["content"].as_str().unwrap_or("").to_string(), calls }
+        })
+        .collect();
+    html(SentPage {
+        nav: Some(Nav::new(&user.account, "trips")),
+        title: trip.title.clone(),
+        agent,
+        ask,
+        sees,
+        back: page_url(id, focus, Some(run)),
+        messages,
+    })
+}
+
+// ---------------------------------------------------------------- the board and the ghosts
+
+/// An idea card on a stop's board.
+pub struct IdeaCard {
+    pub id: Uuid,
+    pub title: String,
+    pub kind: &'static str,
+    pub why: String,
+    pub minutes: String,
+    pub notes: String,
+    pub place: String,
+    pub image: Option<Uuid>,
+    pub source: String,
+    pub kept: bool,
+    /// The stop's days for "Put on": (id, label).
+    pub days: Vec<(Uuid, String)>,
+}
+
+/// One proposed change, shown in its day.
+pub struct Ghost {
+    pub proposal: Uuid,
+    pub n: usize,
+    /// add, edit, move, remove or day
+    pub kind: &'static str,
+    pub time: String,
+    pub title: String,
+    pub detail: String,
+    pub agent: String,
+    /// Why it no longer applies, when it does not.
+    pub problem: Option<String>,
+}
+
+/// A pending proposal, above the itinerary.
+pub struct ProposalBar {
+    pub id: Uuid,
+    pub agent: String,
+    pub summary: String,
+    pub open: usize,
+    /// Of the open changes, those to the route (shown on the Route tab).
+    pub route: usize,
+    pub refused: Vec<String>,
+}
+
+/// What the agent desk adds to the editor's view of a trip.
+#[derive(Default)]
+pub struct Overlay {
+    cards: Vec<crate::desk::ideas::Card>,
+    proposals: Vec<crate::desk::ideas::Proposal>,
+    places: HashMap<Uuid, String>,
+    /// Unselected options in the trip's kept v1 file, not yet offered.
+    v1_options: usize,
+}
+
+pub async fn overlay(st: &AppState, t: &Trip) -> Result<Overlay, sqlx::Error> {
+    let trip = t.id;
+    let cards: Vec<_> =
+        crate::desk::ideas::board(&st.pool, trip).await?.into_iter().filter(|c| c.status != "placed").collect();
+    let ids: Vec<Uuid> = cards.iter().filter_map(|c| c.place).collect();
+    let places: Vec<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, name, area FROM places WHERE id = ANY($1)").bind(&ids).fetch_all(&st.pool).await?;
+    Ok(Overlay {
+        cards,
+        proposals: crate::desk::ideas::pending(&st.pool, trip).await?,
+        v1_options: crate::desk::ideas::v1_options(st, t).await?.map_or(0, |(_, o)| o.len()),
+        places: places
+            .into_iter()
+            .map(|(id, name, area)| (id, if area.is_empty() { name } else { format!("{name}, {area}") }))
+            .collect(),
+    })
+}
+
+fn minutes_label(m: Option<i16>) -> String {
+    match m {
+        Some(m) if m >= 60 && m % 60 == 0 => format!("about {} h", m / 60),
+        Some(m) if m >= 60 => format!("about {} h {} min", m / 60, m % 60),
+        Some(m) if m > 0 => format!("about {m} min"),
+        _ => String::new(),
+    }
+}
+
+fn hm(t: Option<jiff::civil::Time>) -> String {
+    t.map(super::tripview::hhmm).unwrap_or_default()
+}
+
+/// Fills the view's boards, ghosts and proposal bars.
+pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
+    use tabidachi_core::ops::Op;
+    t.v1_options = o.v1_options;
+    let day_no = |d: Uuid| trip.day(d).map(|d| d.index + 1).unwrap_or(0);
+    for s in &mut t.stops {
+        let days: Vec<(Uuid, String)> = s
+            .days
+            .iter()
+            .map(|d| {
+                (
+                    d.id,
+                    format!(
+                        "Day {}{}",
+                        d.number,
+                        if d.date.is_empty() { String::new() } else { format!(", {}", d.date) }
+                    ),
+                )
+            })
+            .collect();
+        s.ideas = o
+            .cards
+            .iter()
+            .filter(|c| c.stop == s.id)
+            .map(|c| IdeaCard {
+                id: c.id,
+                title: c.title.clone(),
+                kind: c.kind.label(),
+                why: c.why.clone(),
+                minutes: minutes_label(c.minutes),
+                notes: c.notes.clone(),
+                place: c.place.and_then(|p| o.places.get(&p).cloned()).unwrap_or_default(),
+                image: c.image,
+                source: c.source.clone(),
+                kept: c.status == "kept",
+                days: days.clone(),
+            })
+            .collect();
+    }
+    let mut ghosts: HashMap<Uuid, Vec<Ghost>> = HashMap::new();
+    // Proposed stops (where they go, whether at the start) and marks on stops.
+    let mut adds: Vec<(Option<Uuid>, bool, super::route::RouteRow)> = Vec::new();
+    let mut marks: Vec<(Uuid, super::route::RouteGhost)> = Vec::new();
+    for p in &o.proposals {
+        let problems = crate::desk::ideas::still_applies(trip, &p.changes);
+        let mut open = 0;
+        let mut route = 0;
+        for (n, c) in p.changes.iter().enumerate() {
+            if p.accepted.contains(&(n as i32)) {
+                continue;
+            }
+            open += 1;
+            let problem = problems.get(n).cloned().flatten();
+            if c.is_route() {
+                route += 1;
+                let waits = c
+                    .needs
+                    .iter()
+                    .find(|d| !p.accepted.contains(&(**d as i32)))
+                    .and_then(|d| p.changes.get(*d))
+                    .map(|d| d.text.clone());
+                let g = |kind| super::route::RouteGhost {
+                    proposal: p.id,
+                    n,
+                    kind,
+                    text: c.text.clone(),
+                    agent: p.agent.clone(),
+                    problem: problem.clone(),
+                    waits: waits.clone(),
+                };
+                match c.ops.first() {
+                    Some(Op::AddStop { id, name, nights, after, .. }) => {
+                        let start = c.ops.iter().any(|o| matches!(o, Op::MoveStop { after: None, .. }));
+                        adds.push((
+                            *after,
+                            start,
+                            super::route::RouteRow {
+                                id: *id,
+                                number: 0,
+                                name: name.trim().to_string(),
+                                nights: *nights,
+                                nights_label: format!("{nights} night{}", if *nights == 1 { "" } else { "s" }),
+                                dates: String::new(),
+                                accent: String::new(),
+                                stay: String::new(),
+                                held: false,
+                                plans: String::new(),
+                                leg: String::new(),
+                                version: 0,
+                                earlier_after: None,
+                                later_after: None,
+                                ghost: Some(g("add")),
+                                marks: Vec::new(),
+                            },
+                        ));
+                    }
+                    Some(Op::SetStop { id, .. }) => marks.push((*id, g("nights"))),
+                    Some(Op::MoveStop { id, .. }) => marks.push((*id, g("move"))),
+                    Some(Op::RemoveStop { id }) => marks.push((*id, g("remove"))),
+                    _ => {}
+                }
+                continue;
+            }
+            let ghost = |kind, day: Uuid, time: String, title: String, detail: String| {
+                (
+                    day,
+                    Ghost {
+                        proposal: p.id,
+                        n,
+                        kind,
+                        time,
+                        title,
+                        detail,
+                        agent: p.agent.clone(),
+                        problem: problem.clone(),
+                    },
+                )
+            };
+            let duration = c.ops.iter().find_map(|o| match o {
+                Op::SetItem(x) => x.duration_min.flatten(),
+                _ => None,
+            });
+            let (day, g) = match c.ops.first() {
+                Some(Op::AddItem { day, start, end, title, notes, kind, .. }) => {
+                    let mut d = vec![kind.label().to_string()];
+                    if let Some(m) = duration {
+                        d.push(minutes_label(Some(m as i16)));
+                    }
+                    if !notes.trim().is_empty() {
+                        d.push(notes.trim().to_string());
+                    }
+                    let time = match (start, end) {
+                        (Some(_), Some(_)) => format!("{}-{}", hm(*start), hm(*end)),
+                        _ => hm(*start),
+                    };
+                    ghost("add", *day, time, title.clone(), d.join(" · "))
+                }
+                Some(Op::SetItem(x)) => {
+                    let Some(i) = trip.item(x.id) else { continue };
+                    let mut d = Vec::new();
+                    if let Some(tl) = &x.title {
+                        d.push(format!("named {tl}"));
+                    }
+                    if let Some(s) = x.start {
+                        d.push(match s {
+                            Some(s) => format!("starts {}", super::tripview::hhmm(s)),
+                            None => "no start time".into(),
+                        });
+                    }
+                    if let Some(e) = x.end {
+                        d.push(match e {
+                            Some(e) => format!("ends {}", super::tripview::hhmm(e)),
+                            None => "no end time".into(),
+                        });
+                    }
+                    if let Some(m) = x.duration_min {
+                        d.push(m.map(|m| minutes_label(Some(m as i16))).unwrap_or_else(|| "no duration".into()));
+                    }
+                    if x.place.is_some() {
+                        d.push("another place".into());
+                    }
+                    if let Some(n) = &x.notes {
+                        d.push(if n.trim().is_empty() {
+                            "notes cleared".into()
+                        } else {
+                            format!("notes: {}", n.trim())
+                        });
+                    }
+                    if let Some(o) = x.optional {
+                        d.push(if o { "marked maybe".into() } else { "no longer maybe".into() });
+                    }
+                    if let Some(k) = x.kind {
+                        d.push(format!("now a {}", k.label().to_lowercase()));
+                    }
+                    ghost("edit", i.day, hm(i.start), i.title.clone(), d.join(" · "))
+                }
+                Some(Op::MoveItem { id, day, .. }) => {
+                    let Some(i) = trip.item(*id) else { continue };
+                    ghost("move", *day, hm(i.start), i.title.clone(), format!("moved here from day {}", day_no(i.day)))
+                }
+                Some(Op::RemoveItem { id }) => {
+                    let Some(i) = trip.item(*id) else { continue };
+                    ghost("remove", i.day, hm(i.start), i.title.clone(), "taken off this day".into())
+                }
+                Some(Op::SetDay { id, label, notes }) => {
+                    let mut d = Vec::new();
+                    if let Some(l) = label {
+                        d.push(format!("named {l}"));
+                    }
+                    if let Some(n) = notes {
+                        d.push(format!("notes: {}", n.trim()));
+                    }
+                    ghost("day", *id, String::new(), "This day".into(), d.join(" · "))
+                }
+                _ => continue,
+            };
+            ghosts.entry(day).or_default().push(g);
+        }
+        if open > 0 {
+            t.proposals.push(ProposalBar {
+                id: p.id,
+                agent: p.agent.clone(),
+                summary: p.summary.clone(),
+                open,
+                route,
+                refused: p.refused.iter().map(|(_, r)| r.clone()).collect(),
+            });
+        }
+    }
+    for d in t.stops.iter_mut().flat_map(|s| s.days.iter_mut()).chain(t.home.iter_mut()) {
+        if let Some(g) = ghosts.remove(&d.id) {
+            d.ghosts = g;
+        }
+    }
+    let rows = &mut t.route.rows;
+    for (after, start, row) in adds {
+        let at = match after {
+            _ if start => 0,
+            Some(a) => rows.iter().position(|r| r.id == a).map_or(rows.len(), |k| k + 1),
+            None => rows.len(),
+        };
+        rows.insert(at, row);
+    }
+    for (id, g) in marks {
+        if let Some(r) = rows.iter_mut().find(|r| r.id == id) {
+            r.marks.push(g);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- deciding
+
+pub async fn put_on(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    let day: Uuid = f.get("day").and_then(|d| d.parse().ok()).ok_or_else(|| Error::bad("Pick a day."))?;
+    let after = f.get("after").and_then(|a| a.parse().ok());
+    let item = crate::desk::ideas::place(&st, user.account.id, id, idea, day, after).await.map_err(change_error)?;
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let title = trip.item(item).map(|i| i.title.clone()).unwrap_or_default();
+    let n = trip.day(day).map(|d| d.index + 1).unwrap_or(0);
+    super::trip::after_desk(
+        &st,
+        &headers,
+        user.account.id,
+        id,
+        format!("Put {title} on day {n}."),
+        None,
+        format!("item-{item}"),
+    )
+    .await
+}
+
+pub async fn keep(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "kept").await? {
+        return Err(Error::NotFound);
+    }
+    super::trip::after_desk(
+        &st,
+        &headers,
+        user.account.id,
+        id,
+        "Kept on the board.".into(),
+        None,
+        format!("idea-{idea}"),
+    )
+    .await
+}
+
+pub async fn dismiss(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "dismissed").await? {
+        return Err(Error::NotFound);
+    }
+    let undo = format!("/trips/{id}/ideas/{idea}/restore");
+    super::trip::after_desk(&st, &headers, user.account.id, id, "Dismissed.".into(), Some(undo), String::new()).await
+}
+
+pub async fn restore(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "new").await? {
+        return Err(Error::NotFound);
+    }
+    super::trip::after_desk(
+        &st,
+        &headers,
+        user.account.id,
+        id,
+        "Back on the board.".into(),
+        None,
+        format!("idea-{idea}"),
+    )
+    .await
+}
+
+fn change_error(e: crate::trips::ChangeError) -> Error {
+    use crate::trips::ChangeError;
+    match e {
+        ChangeError::Refused(m) => Error::BadRequest(m),
+        ChangeError::Stale => Error::bad("This changed in another tab or window; reload."),
+        ChangeError::NotFound => Error::NotFound,
+        ChangeError::Db(e) => Error::Db(e),
+    }
+}
+
+/// Accept one change (`n`) or all that are left (no `n`).
+pub async fn accept(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    let p = crate::desk::ideas::proposal(&st.pool, user.account.id, id, pid).await?.ok_or(Error::NotFound)?;
+    if p.status != "pending" {
+        return Err(Error::bad("That proposal was already decided."));
+    }
+    let open: Vec<usize> = (0..p.changes.len()).filter(|n| !p.accepted.contains(&(*n as i32))).collect();
+    let chosen: Vec<usize> = match f.get("n").and_then(|n| n.parse::<usize>().ok()) {
+        Some(n) if open.contains(&n) => vec![n],
+        Some(_) => return Err(Error::NotFound),
+        None => open.clone(),
+    };
+    let (ok, no) = crate::desk::run::accept(&st, user.account.id, id, &p.agent, &p.changes, &p.accepted, &chosen)
+        .await
+        .map_err(change_error)?;
+    crate::desk::ideas::record(&st.pool, pid, &ok, open.len(), false).await?;
+    let mut msg = match ok.len() {
+        0 => "Nothing was changed.".to_string(),
+        1 => "Accepted one change.".to_string(),
+        n => format!("Accepted {n} changes."),
+    };
+    if !no.is_empty() {
+        let why: Vec<String> = no.iter().map(|(n, r)| format!("{} ({r})", p.changes[*n].text)).collect();
+        msg.push_str(&format!(" No longer possible: {}.", why.join("; ")));
+    }
+    super::trip::after_desk(&st, &headers, user.account.id, id, msg, None, String::new()).await
+}
+
+/// "Turn v1 options into ideas" (`turn`) or "No thanks".
+pub async fn v1_options(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let turn = f.contains_key("turn");
+    let n = crate::desk::ideas::decide_v1_options(&st, &trip, turn).await?;
+    let msg = match (turn, n) {
+        (false, _) => "The options stay in the days' notes.".to_string(),
+        (true, 1) => "One option is on its stop's board; its notes stay until you remove them.".to_string(),
+        (true, n) => format!("{n} options are on their stops' boards; their notes stay until you remove them."),
+    };
+    super::trip::after_desk(&st, &headers, user.account.id, id, msg, None, String::new()).await
+}
+
+pub async fn dismiss_proposal(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let p = crate::desk::ideas::proposal(&st.pool, user.account.id, id, pid).await?.ok_or(Error::NotFound)?;
+    crate::desk::ideas::record(&st.pool, pid, &[], p.changes.len(), true).await?;
+    super::trip::after_desk(
+        &st,
+        &headers,
+        user.account.id,
+        id,
+        "Dismissed the proposed changes.".into(),
+        None,
+        String::new(),
+    )
+    .await
+}

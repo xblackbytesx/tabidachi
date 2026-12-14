@@ -1,0 +1,49 @@
+{
+  "title": "Portugal, roughly",
+  "startDate": "2027-03-20",
+  "timezone": "Europe/Lisbon",
+  "budget": "medium",
+  "legs": [
+    {
+      "destination": "Lisbon",
+      "startDate": "2027-03-20",
+      "endDate": "2027-03-24",
+      "days": [
+        {
+          "date": "2027-03-20",
+          "events": [
+            { "type": "activity", "title": "Tram 28", "startTime": "10:00 AM", "duration": "1.5 hours", "latitude": 38.7139, "longitude": "-9.1334" },
+            { "type": "activity", "title": "Fado dinner", "startTime": "7pm", "notes": "Booking ref: X7K2QP, table for two", "location": "Alfama" },
+            { "type": "shopping", "title": "Pastéis de Belém", "location": "Belém", "rating": 5 }
+          ]
+        },
+        {
+          "date": "sometime late March",
+          "events": [
+            { "type": "activity", "title": "Sintra", "startTime": "morning", "latitude": "38.79° N", "longitude": "9.39 W" },
+            { "type": "activity", "title": "Cabo da Roca", "latitude": "near Sintra", "longitude": "" }
+          ]
+        }
+      ]
+    },
+    {
+      "destination": "Porto",
+      "startDate": "2027-03-23",
+      "endDate": "2027-03-26",
+      "days": [
+        {
+          "date": "2027-03-23",
+          "events": [
+            { "type": "transit", "title": "Train north", "startTime": "9.30", "endTime": "12h45", "transportMode": "Alfa Pendular", "departure": { "location": "Santa Apolónia" }, "arrival": { "location": "Porto Campanhã" } }
+          ]
+        },
+        {
+          "date": "2027-04-30",
+          "events": [
+            { "type": "activity", "title": "Livraria Lello", "url": "livrarialello.pt", "duration": "a while" }
+          ]
+        }
+      ]
+    }
+  ]
+}

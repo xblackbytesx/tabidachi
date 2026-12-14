@@ -1,0 +1,288 @@
+{%- import "_icons.html" as icons -%}
+{%- import "_place.html" as places -%}
+{%- import "_cover.html" as covers -%}
+{#- The side sheet (a bottom sheet on a phone): one plan, or a stop's
+    stay, with only the fields its kind needs. Empty when closed. -#}
+{%- if let Some(sh) = sheet -%}
+<div class="sheet" role="dialog" aria-labelledby="sheet-title">
+{%- match sh -%}
+{%- when Sheet::Item with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">{{ s.title }}</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}" hx-target="#itinerary" hx-swap="outerHTML">
+    <input type="hidden" name="v" value="{{ s.version }}">
+    <label class="field">What
+      <input name="title" value="{{ s.title }}" required maxlength="200">
+    </label>
+    <div class="field-row">
+      <label class="field">Kind
+        <select name="kind">{% for o in s.kinds %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      </label>
+      <label class="field">{% if s.is_transit %}Leaves{% else %}Starts{% endif %}
+        <input type="time" name="start" value="{{ s.start }}">
+      </label>
+      {% if !s.is_transit %}
+      <label class="field">Ends
+        <input type="time" name="end" value="{{ s.end }}">
+      </label>
+      {% endif %}
+    </div>
+    {% if s.is_transit %}
+    {% for g in s.legs %}
+    <fieldset class="leg">
+      <legend>{% if s.legs.len() > 1 %}Leg {{ g.n + 1 }}{% else %}The journey{% endif %}</legend>
+      <div class="field-row">
+        <label class="field">By
+          <select name="leg{{ g.n }}_mode">{% for o in g.modes %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+        </label>
+        <label class="field">Carrier
+          <input name="leg{{ g.n }}_carrier" value="{{ g.carrier }}" maxlength="80" placeholder="KL, JR West">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field field-wide">From
+          <input name="leg{{ g.n }}_from_name" value="{{ g.from_name }}" maxlength="200" placeholder="Amsterdam">
+        </label>
+        <label class="field field-code">Code
+          <input name="leg{{ g.n }}_from_code" value="{{ g.from_code }}" maxlength="8" placeholder="AMS" autocapitalize="characters">
+        </label>
+        <label class="field">Leaves
+          <input type="time" name="leg{{ g.n }}_from_time" value="{{ g.from_time }}">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field field-wide">To
+          <input name="leg{{ g.n }}_to_name" value="{{ g.to_name }}" maxlength="200" placeholder="Osaka">
+        </label>
+        <label class="field field-code">Code
+          <input name="leg{{ g.n }}_to_code" value="{{ g.to_code }}" maxlength="8" placeholder="KIX" autocapitalize="characters">
+        </label>
+        <label class="field">Arrives
+          <input type="time" name="leg{{ g.n }}_to_time" value="{{ g.to_time }}">
+        </label>
+        <label class="field field-code">Day
+          <select name="leg{{ g.n }}_to_offset">{% for o in g.offsets %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+        </label>
+      </div>
+      <details class="leg-zones"{% if !g.from_tz.is_empty() || !g.to_tz.is_empty() %} open{% endif %}>
+        <summary>Time zones</summary>
+        <p class="hint">Times are local. Leave these empty when the stop's zone applies.</p>
+        <div class="field-row">
+          <label class="field">Leaves in
+            <input name="leg{{ g.n }}_from_tz" value="{{ g.from_tz }}" list="zones" placeholder="Europe/Amsterdam" autocomplete="off">
+          </label>
+          <label class="field">Arrives in
+            <input name="leg{{ g.n }}_to_tz" value="{{ g.to_tz }}" list="zones" placeholder="Asia/Tokyo" autocomplete="off">
+          </label>
+        </div>
+      </details>
+    </fieldset>
+    {% endfor %}
+    <div class="button-row"><button type="submit" name="add_leg" value="1" class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Add a connection</button></div>
+    {% endif %}
+    <label class="field">Notes
+      <textarea name="notes" rows="3" maxlength="4000">{{ s.notes }}</textarea>
+    </label>
+    <label class="field">Link
+      <input type="url" name="url" value="{{ s.url }}" maxlength="2000" placeholder="Website or booking page">
+    </label>
+    <div class="field-row">
+      <label class="field">Booking
+        <select name="status"><option value="">No booking</option>{% for o in s.statuses %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      </label>
+      <label class="field field-wide">With
+        <input name="provider" value="{{ s.provider }}" maxlength="120" placeholder="KLM, GetYourGuide">
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" name="optional"{% if s.optional %} checked{% endif %}> Maybe: only if there is time</label>
+    <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+  </form>
+  <section class="sheet-section" aria-labelledby="place-title">
+    <h3 id="place-title">Where</h3>
+    {% call places::field(s.place_field) %}{% endcall %}
+  </section>
+  {% include "_private.html" %}
+  <div class="button-row sheet-section"><a class="quiet-button" href="/trips/{{ s.trip }}?ask=item&amp;on={{ s.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=item&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a></div>
+  <section class="sheet-section" aria-labelledby="move-title">
+    <h3 id="move-title">Move</h3>
+    <form class="inline-form" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}/move" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
+      <input type="hidden" name="after" value="end">
+      <label class="field field-wide">To
+        <select name="day">{% for o in s.days %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      </label>
+      <button type="submit">Move</button>
+    </form>
+    <p class="hint">On a computer you can also drag a plan onto another day.</p>
+  </section>
+  <form class="sheet-section" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}/remove" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}/remove" hx-target="#itinerary" hx-swap="outerHTML">
+    <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove this plan</button>
+  </form>
+{%- when Sheet::Stay with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">Where you sleep in {{ s.stop_name }}</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/stay" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/stay" hx-target="#itinerary" hx-swap="outerHTML">
+    <input type="hidden" name="v" value="{{ s.version }}">
+    <label class="field">Name
+      <input name="name" value="{{ s.name }}" required maxlength="200" placeholder="Hotel Kanra">
+    </label>
+    <div class="field-row">
+      <label class="field">Booking
+        <select name="status">{% for o in s.statuses %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+      </label>
+      <label class="field field-wide">With
+        <input name="provider" value="{{ s.provider }}" maxlength="120" placeholder="Booking.com">
+      </label>
+    </div>
+    <div class="field-row">
+      <label class="field">Check-in from
+        <input type="time" name="check_in" value="{{ s.check_in }}">
+      </label>
+      <label class="field">Check-out by
+        <input type="time" name="check_out" value="{{ s.check_out }}">
+      </label>
+    </div>
+    <p class="hint">Check-in shows on the first day here, check-out on the day you leave.</p>
+    <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+  </form>
+  {% if s.exists %}
+  {% include "_private.html" %}
+  <form class="sheet-section" method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/stay" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/stay" hx-target="#itinerary" hx-swap="outerHTML" data-confirm="Remove this stay and its private details?">
+    <input type="hidden" name="remove" value="1">
+    <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove the stay</button>
+  </form>
+  {% endif %}
+{%- when Sheet::Cover with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">A photo for {{ s.stop_name }}</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  {% if let Some(c) = s.cover %}
+  <figure class="cover-preview">{% call covers::cover(c, "26rem") %}{% endcall %}</figure>
+  {% else %}
+  <p class="hint">No photo yet: the banner shows the stop's horizon in its color.</p>
+  {% endif %}
+  {% if s.search %}
+  <section class="sheet-section" aria-labelledby="find-title">
+    <h3 id="find-title">Find one</h3>
+    <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/find" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/find" hx-target="#sheet" hx-disabled-elt="find button">
+      <input type="hidden" name="skip" value="{{ s.next }}">
+      <label class="field">Showing
+        <span class="hint">Searches free photo libraries for this name only; nothing else about the trip leaves the server.</span>
+        <input name="q" value="{{ s.query }}" maxlength="120" required>
+      </label>
+      <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("image") %}{% endcall %}{% if s.next == 0 %}Find a photo{% else %}Another one{% endif %}</button></div>
+    </form>
+  </section>
+  {% endif %}
+  <section class="sheet-section" aria-labelledby="upload-title">
+    <h3 id="upload-title">Use your own</h3>
+    <form class="stacked-form" method="post" enctype="multipart/form-data" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/upload" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/upload" hx-encoding="multipart/form-data" hx-target="#sheet" hx-disabled-elt="find button">
+      <label class="field">Photo
+        <span class="hint">JPEG, PNG or WebP up to 15 MB. Its location and camera details are removed before it is stored.</span>
+        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
+      </label>
+      <div class="button-row"><button type="submit" class="primary-button">Upload</button></div>
+    </form>
+  </section>
+  {% if s.cover.is_some() %}
+  <form method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/remove" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/remove" hx-target="#sheet">
+    <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove the photo</button>
+  </form>
+  {% endif %}
+{%- when Sheet::Ask with (s) -%}
+{% include "_ask.html" %}
+{%- when Sheet::Share with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">Share this trip</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  <p class="hint">A link shows the itinerary to anyone who has it, without an account and without editing. Private details stay masked unless you tick them.</p>
+  {% if let Some(url) = s.created %}
+  <div class="callout" role="status">
+    <p><strong>The link, shown this once.</strong> Copy it now; it cannot be shown again.</p>
+    <p class="copy-line"><code>{{ url }}</code></p>
+  </div>
+  {% endif %}
+  <form class="stacked-form sheet-section" method="post" action="/trips/{{ s.trip }}/share" hx-post="/trips/{{ s.trip }}/share" hx-target="#sheet">
+    <label class="field">For
+      <input name="name" required maxlength="80" placeholder="Mira" autocomplete="off">
+    </label>
+    <label class="field">Works
+      <select name="expires">
+        <option value="">until you revoke it</option>
+        <option value="7">for a week</option>
+        <option value="30">for 30 days</option>
+        <option value="90">for 90 days</option>
+      </select>
+    </label>
+    <fieldset class="share-classes">
+      <legend>Private details it shows</legend>
+      {% for (value, label) in s.classes %}<label class="check"><input type="checkbox" name="class_{{ value }}"> {{ label }}</label>{% endfor %}
+    </fieldset>
+    <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("link") %}{% endcall %}Make a link</button></div>
+  </form>
+  {% if !s.links.is_empty() %}
+  <section class="sheet-section" aria-labelledby="links-title">
+    <h3 id="links-title">Links</h3>
+    <ul class="rows">
+      {% for l in s.links %}
+      <li class="row">
+        <div class="row-main"><span class="row-title">{{ l.name }}</span><span class="meta">{{ l.shows }} · {{ l.state }}</span></div>
+        <form class="row-actions" method="post" action="/trips/{{ s.trip }}/share/{{ l.id }}/revoke" hx-post="/trips/{{ s.trip }}/share/{{ l.id }}/revoke" hx-target="#sheet" data-confirm="Revoke the link for {{ l.name }}? It stops working at once.">
+          <button type="submit" class="danger-button">Revoke</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+{%- when Sheet::Brief with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">The brief</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}?view=route" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  <p class="hint">What you want from this trip, in your words. Agents read it when you ask them; it is never on a shared link.</p>
+  <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/brief" hx-post="/trips/{{ s.trip }}/brief" hx-target="#itinerary" hx-swap="outerHTML">
+    <input type="hidden" name="v" value="{{ s.version }}">
+    <label class="field">Where
+      <span class="hint">A country, a region, or a few places.</span>
+      <input name="where" value="{{ s.place }}" maxlength="200" placeholder="Japan">
+    </label>
+    <div class="field-row">
+      <label class="field">Nights
+        <input name="nights" type="number" min="1" max="365" value="{{ s.nights }}" inputmode="numeric">
+      </label>
+      <label class="field">Up to <span class="hint">optional</span>
+        <input name="nights_max" type="number" min="1" max="365" value="{{ s.nights_max }}" inputmode="numeric">
+      </label>
+    </div>
+    <label class="field">When
+      <span class="hint">Dates, or a season: "April", "the school holidays".</span>
+      <input name="when" value="{{ s.when }}" maxlength="200">
+    </label>
+    <div class="field-row">
+      <label class="field">Adults
+        <input name="adults" type="number" min="0" max="20" value="{{ s.adults }}" inputmode="numeric">
+      </label>
+      <label class="field">Children's ages <span class="hint">optional</span>
+        <input name="children" value="{{ s.children }}" maxlength="60" placeholder="7, 11" inputmode="numeric">
+      </label>
+    </div>
+    <label class="field">Must see <span class="hint">one per line</span>
+      <textarea name="must_see" rows="3" maxlength="2600">{{ s.must_see }}</textarea>
+    </label>
+    <label class="field">Rather not <span class="hint">one per line</span>
+      <textarea name="avoid" rows="2" maxlength="2600">{{ s.avoid }}</textarea>
+    </label>
+    <label class="field">Anything else
+      <textarea name="notes" rows="4" maxlength="2000">{{ s.notes }}</textarea>
+    </label>
+    <div class="button-row"><button type="submit" class="primary-button">Save the brief</button></div>
+  </form>
+{%- endmatch -%}
+</div>
+{%- endif -%}

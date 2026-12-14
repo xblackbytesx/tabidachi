@@ -1,0 +1,80 @@
+# Tabidachi. Every target runs through docker compose; no host toolchain.
+#
+# Three compose files, three jobs:
+#   docker/docker-compose-dev.yml    development + tests (bacon, Postgres)
+#   docker/docker-compose-build.yml  build the production image LOCALLY and smoke-test it
+#   deploy/docker-compose.yml        production example: released registry image behind Traefik
+# CI runs on every push (.github/workflows/ci.yml); a vX.Y.Z tag publishes the
+# image to ghcr.io (.github/workflows/release.yml).
+#
+# Development
+#   make dev           dev stack (bacon hot-reload + Postgres) on ${PORT:-8080}, foreground
+#   make dev-admin EMAIL=you@example.com   first account in the DEV stack (then dev-password)
+#   make dev-password EMAIL=you@example.com
+#   make reset         wipe the dev database, restart dev
+#   make test          full test suite (incl. Postgres integration)
+#   make lint          rustfmt --check + clippy -D warnings + cargo deny (same gate as CI)
+#   make fmt           rustfmt
+#   make secret        print a fresh TABIDACHI_SECRET_KEY
+#
+# Local production-image smoke test (reads ./.env)
+#   make image         build tabidachi:local from docker/Dockerfile
+#   make up / down     start / stop it with Postgres on ${PORT:-8080}
+#   make logs
+#   make admin EMAIL=you@example.com      (first account; then set its password)
+#   make password EMAIL=you@example.com   (prompts, input not echoed)
+
+DEV_COMPOSE   = docker compose -f docker/docker-compose-dev.yml
+LOCAL_COMPOSE = docker compose --env-file .env -f docker/docker-compose-build.yml
+DEV_RUN       = $(DEV_COMPOSE) run --rm --build tabidachi
+
+.PHONY: dev dev-admin dev-password reset test lint fmt secret image up down logs admin password
+
+dev:
+	$(DEV_COMPOSE) up --build
+
+dev-admin:
+	@[ -n "$(EMAIL)" ] || { echo "usage: make dev-admin EMAIL=you@example.com"; exit 1; }
+	$(DEV_COMPOSE) exec tabidachi cargo run -q -p tabidachi-server -- create-admin $(EMAIL)
+
+dev-password:
+	@[ -n "$(EMAIL)" ] || { echo "usage: make dev-password EMAIL=you@example.com"; exit 1; }
+	@stty -echo; $(DEV_COMPOSE) exec -T tabidachi cargo run -q -p tabidachi-server -- set-password $(EMAIL); status=$$?; stty echo; echo; exit $$status
+
+reset:
+	@printf "This wipes the DEV database. Continue? [y/N] " && read a && [ "$$a" = "y" ]
+	$(DEV_COMPOSE) down -v
+	$(DEV_COMPOSE) up --build
+
+test:
+	$(DEV_RUN) cargo test --workspace --release
+
+lint:
+	$(DEV_RUN) sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo deny check'
+
+fmt:
+	$(DEV_RUN) cargo fmt --all
+
+secret:
+	@head -c 32 /dev/urandom | base64
+
+image:
+	$(LOCAL_COMPOSE) build
+
+up:
+	$(LOCAL_COMPOSE) up --build -d
+
+down:
+	$(DEV_COMPOSE) down
+	$(LOCAL_COMPOSE) down
+
+logs:
+	$(LOCAL_COMPOSE) logs -f tabidachi
+
+admin:
+	@[ -n "$(EMAIL)" ] || { echo "usage: make admin EMAIL=you@example.com"; exit 1; }
+	$(LOCAL_COMPOSE) exec tabidachi tabidachi create-admin $(EMAIL)
+
+password:
+	@[ -n "$(EMAIL)" ] || { echo "usage: make password EMAIL=you@example.com"; exit 1; }
+	@stty -echo; $(LOCAL_COMPOSE) exec -T tabidachi tabidachi set-password $(EMAIL); status=$$?; stty echo; echo; exit $$status

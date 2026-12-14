@@ -1,0 +1,60 @@
+[package]
+name = "tabidachi-server"
+description = "Tabidachi: a self-hosted trip planner that ends in a beautiful itinerary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The crate is tabidachi-server (next to tabidachi-core); the program people
+# run is just `tabidachi`.
+[[bin]]
+name = "tabidachi"
+path = "src/main.rs"
+
+[dependencies]
+tabidachi-core.workspace = true
+serde.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+axum = { version = "0.8.9", features = ["multipart"] }
+# Already in the tree through axum: `stream::unfold` for the agent panel's events.
+futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "trace"] }
+# Runtime queries only (no compile-time macros), so builds never need a live
+# database. Timestamps are jiff through jiff-sqlx (sqlx has no jiff feature).
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros", "json"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+# The time zone database is compiled in: the image has no /usr/share/zoneinfo
+# guarantee, and zone names must not depend on the host.
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
+jiff-sqlx = { version = "1", features = ["postgres"] }
+getrandom = "0.3"
+argon2 = { version = "0.5", features = ["std"] }
+askama = "0.16"
+# Sealed values at rest (agent credentials, private trip values from
+# milestone 2). XChaCha: random 192-bit nonces never collide.
+chacha20poly1305 = "0.10"
+# Outgoing calls (place search, cover photos): rustls on ring, not
+# reqwest's default aws-lc, which needs cmake in every build image.
+# Certificates come from the OS store (ca-certificates), as in Converge.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Time zone suggestions from coordinates, offline (boundary data from
+# OpenStreetMap via timezone-boundary-builder, ODbL: credited in Settings).
+tzf-rs = { version = "2.3", default-features = false, features = ["bundled"] }
+# Covers: decoded and re-encoded here, so uploads lose their location and
+# camera metadata. Three formats in, JPEG out; nothing else is decoded.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

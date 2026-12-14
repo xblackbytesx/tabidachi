@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}{{ t.title }} · Tabidachi{% endblock %}
+{% block main_class %}page share-page{% endblock %}
+{% block bare %}
+{% include "_head.html" %}
+
+{% include "_itinerary.html" %}
+
+{% include "_phrasebooks.html" %}
+<p class="share-foot">Shared with you from Tabidachi. Read-only.</p>
+{% endblock %}

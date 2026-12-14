@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{%- import "_report.html" as reports -%}
+{% block title %}Import a trip · Tabidachi{% endblock %}
+{% block content %}
+
+{% match state %}
+{% when State_::Start %}
+<section class="page-header" aria-labelledby="import-title">
+  <p class="eyebrow">Trips</p>
+  <h1 id="import-title">Bring a trip in</h1>
+  <p class="lede">A Tabidachi v1 export, or a trip file downloaded from this or another Tabidachi. You see the result and a report before anything is saved.</p>
+</section>
+<section class="panel" aria-labelledby="file-title">
+  <h2 id="file-title">The file</h2>
+  <form class="stacked-form import-form" method="post" action="/trips/import" enctype="multipart/form-data">
+    <label class="field">Choose a file <span class="hint">.json, 5 MB at most</span>
+      <input type="file" name="file" accept=".json,application/json">
+    </label>
+    <label class="field">Or paste it
+      <textarea name="text" rows="6" spellcheck="false" autocomplete="off" placeholder="{&quot;title&quot;: &quot;Kansai in spring&quot;, &quot;legs&quot;: [ … ] }"></textarea>
+    </label>
+    <p class="hint">The file is kept sealed for a day while you look at the preview. Once imported, it stays with the trip until you delete the trip.</p>
+    <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("upload") %}{% endcall %}Look at it first</button></div>
+  </form>
+</section>
+{% if !earlier.is_empty() %}
+<section class="panel flush" aria-labelledby="earlier-title">
+  <div class="panel-heading"><h2 id="earlier-title">Earlier imports</h2><span class="count">{{ earlier.len() }}</span></div>
+  <ul class="rows">
+    {% for e in earlier %}
+    <li class="row">
+      <div class="row-main"><span class="row-title">{{ e.title }}</span><span class="meta">{{ e.when }}</span></div>
+      <div class="row-actions"><a class="quiet-button" href="/trips/import/{{ e.id }}">Report</a></div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% when State_::Preview { id, kind, report, t, existing } %}
+<section class="page-header" aria-labelledby="import-title">
+  <p class="eyebrow">Import · {{ kind }}</p>
+  <h1 id="import-title">{{ t.title }}</h1>
+  <p class="lede">Nothing is saved yet. Read the report, then import it or cancel.</p>
+</section>
+<div class="import-layout">
+  <section class="panel report" aria-labelledby="report-title">
+    <h2 id="report-title">What comes across</h2>
+    {% call reports::body(report) %}{% endcall %}
+    <form class="stacked-form" method="post" action="/trips/import/{{ id }}">
+      {% if !report.suggestions.is_empty() %}
+      <fieldset class="report-group suggestions">
+        <legend>{% call icons::icon("lock") %}{% endcall %}These look private</legend>
+        <p class="hint">Ticked values move out of the notes into sealed private values. Nothing moves unless you tick it.</p>
+        {% for s in report.suggestions %}
+        <label class="check suggestion"><input type="checkbox" name="move_{{ s.index }}"> <span><code>{{ s.value }}</code> as {{ s.class|lower }}<span class="report-at">{{ s.at }}</span></span></label>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      {% if let Some(e) = existing %}
+      <fieldset class="report-group">
+        <legend>You already have this trip</legend>
+        <label class="check"><input type="radio" name="as" value="copy" checked> Import it as a copy beside {{ e.title }}</label>
+        <label class="check"><input type="radio" name="as" value="replace"> Replace {{ e.title }} with this file, everything in it</label>
+      </fieldset>
+      {% endif %}
+      <div class="button-row">
+        <button type="submit" class="primary-button">{% call icons::icon("check") %}{% endcall %}Import</button>
+        <button type="submit" class="quiet-button" formaction="/trips/import/{{ id }}/cancel">Cancel</button>
+      </div>
+    </form>
+  </section>
+  <section class="import-preview" aria-label="Preview">
+    {% let oob = false %}
+    {% include "_itinerary.html" %}
+  </section>
+</div>
+
+{% when State_::Done { trip, title, report } %}
+<section class="page-header" aria-labelledby="import-title">
+  <p class="eyebrow">Import report</p>
+  <h1 id="import-title">{{ title }}</h1>
+</section>
+<section class="panel report" aria-labelledby="report-title">
+  <h2 id="report-title">What came across</h2>
+  {% call reports::body(report) %}{% endcall %}
+  <div class="button-row"><a class="primary-button" href="/trips/{{ trip }}">Open the trip</a></div>
+</section>
+{% endmatch %}
+{% endblock %}

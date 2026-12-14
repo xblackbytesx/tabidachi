@@ -1,0 +1,744 @@
+//! The agent desk end to end, against stand-ins: an OpenAI-compatible
+//! model that plays scripted tool calls, a Hermes agent, and Overpass.
+//! What the agents are sent (no hidden value), the tripwire, ideas on the
+//! board, ghost changes accepted, one question, Stop.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::{Router, routing};
+use common::{Db, get, post, post_on, send};
+use serde_json::{Value, json};
+use tabidachi_server::auth::Role;
+use tabidachi_server::desk::{Desk, Sources};
+use tabidachi_server::{AppState, router, users};
+use uuid::Uuid;
+
+const KANSAI: &str = include_str!("../../core/fixtures/v1/kansai.json");
+
+type Seen = Arc<Mutex<Vec<String>>>;
+
+fn sse(chunks: Vec<Value>) -> axum::response::Response {
+    let mut body = String::new();
+    for c in chunks {
+        body.push_str(&format!("data: {c}\n\n"));
+    }
+    body.push_str("data: [DONE]\n\n");
+    ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response()
+}
+
+fn tool_call(index: usize, id: &str, name: &str, args: &Value) -> Vec<Value> {
+    // Arguments arrive in two pieces, as streaming servers send them.
+    let a = args.to_string();
+    let (x, y) = a.split_at(a.len() / 2);
+    vec![
+        json!({"choices": [{"delta": {"tool_calls": [{"index": index, "id": id, "type": "function", "function": {"name": name, "arguments": x}}]}}]}),
+        json!({"choices": [{"delta": {"tool_calls": [{"index": index, "function": {"arguments": y}}]}}]}),
+    ]
+}
+
+fn text(s: &str) -> Vec<Value> {
+    let (a, b) = s.split_at(s.len() / 2);
+    vec![
+        json!({"choices": [{"delta": {"content": a}}]}),
+        json!({"choices": [{"delta": {"content": b}}], "usage": {"prompt_tokens": 1200, "completion_tokens": 40}}),
+    ]
+}
+
+/// The handle of a plan in the context with Kansai coordinates.
+fn plan_with_coords(ctx: &str) -> String {
+    ctx.lines()
+        .map(str::trim)
+        .find(|l| l.starts_with('d') && l.split(' ').next().is_some_and(|h| h.contains('i')) && l.contains(", 135."))
+        .and_then(|l| l.split(' ').next())
+        .expect("a plan with a place in the context")
+        .to_string()
+}
+
+async fn model(State(seen): State<Seen>, body: String) -> axum::response::Response {
+    seen.lock().unwrap().push(body.clone());
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let msgs = v["messages"].as_array().unwrap();
+    let user = msgs.iter().find(|m| m["role"] == "user").unwrap()["content"].as_str().unwrap().to_string();
+    let answered = msgs.iter().filter(|m| m["role"] == "assistant").count();
+    let last = msgs.last().unwrap();
+    if user.contains("SLOW") {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        return sse(text("too late"));
+    }
+    if user.contains("ROUTE BLANK") {
+        if answered == 0 {
+            assert!(user.contains("no stops yet") && user.contains("- Where: Japan"), "{user}");
+            return sse(tool_call(
+                0,
+                "r1",
+                "propose_changes",
+                &json!({"summary": "Tokyo, then Kyoto", "changes": [
+                    {"op": "add_stop", "name": "Tokyo", "nights": 4},
+                    {"op": "add_stop", "name": "Kyoto", "nights": 4, "after": "n1"},
+                    {"op": "set_nights", "stop": "n1", "nights": 5},
+                    {"op": "remove_stop", "stop": "s1"}
+                ]}),
+            ));
+        }
+        return sse(text("Tokyo first, then Kyoto by Shinkansen (about 2 h 15 min)."));
+    }
+    if user.contains("ROUTE TIGHTER") {
+        if answered == 0 {
+            return sse(tool_call(
+                0,
+                "r2",
+                "propose_changes",
+                &json!({"summary": "A tighter route", "changes": [
+                    {"op": "set_nights", "stop": "s2", "nights": 1},
+                    {"op": "remove_stop", "stop": "s2"}
+                ]}),
+            ));
+        }
+        return sse(text("Less time in Osaka."));
+    }
+    if user.contains("ASK") {
+        if answered == 0 {
+            return sse(tool_call(
+                0,
+                "q1",
+                "ask_choice",
+                &json!({"question": "Day trips out of Kyoto?", "answers": ["Yes", "No"]}),
+            ));
+        }
+        assert_eq!(last["role"], "tool");
+        let chose = last["content"].as_str().unwrap();
+        return sse(text(&format!("Noted: {chose}")));
+    }
+    match answered {
+        0 => {
+            let plan = plan_with_coords(&user);
+            let mut c = tool_call(0, "t1", "places_near", &json!({"near": plan, "kind": "sights", "radius_m": 800}));
+            // The booking reference of the stay, spaced out: the tripwire's.
+            c.extend(tool_call(
+                1,
+                "t2",
+                "places_near",
+                &json!({"near": "s1", "kind": "food", "note": "ref 4021 338 1170"}),
+            ));
+            sse(c)
+        }
+        1 => {
+            let found =
+                msgs.iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap()).collect::<String>();
+            assert!(found.contains("osm:node/5"), "places_near answered: {found}");
+            assert!(found.contains("Refused"), "the tripwire answered: {found}");
+            let mut c = tool_call(
+                0,
+                "p1",
+                "propose_ideas",
+                &json!({"ideas": [
+                    {"title": "Kinkaku-ji", "kind": "sight", "why": "Gold leaf over a pond; you like temples.", "minutes": 90, "place": "osm:node/5"},
+                    {"title": "Fushimi sake tasting", "kind": "food", "why": "Old breweries along a canal."}
+                ]}),
+            );
+            c.extend(tool_call(
+                1,
+                "p2",
+                "propose_changes",
+                &json!({"summary": "Dinner on the first evening", "changes": [
+                    {"op": "add_plan", "day": "d1", "kind": "meal", "title": "Dinner in Pontocho", "start": "19:30", "duration_min": 90, "place": null},
+                    {"op": "add_plan", "day": "d99", "kind": "activity", "title": "Nowhere"}
+                ]}),
+            ));
+            sse(c)
+        }
+        _ => sse(text("Two ideas for Kyoto and a dinner on your first evening.")),
+    }
+}
+
+async fn models() -> axum::response::Response {
+    axum::Json(json!({"data": [{"id": "qwen3-30b"}, {"id": "gemma-4"}]})).into_response()
+}
+
+async fn overpass() -> axum::response::Response {
+    axum::Json(json!({"elements": [
+        {"type": "node", "id": 5, "lat": 35.0394, "lon": 135.7292, "tags": {"name": "金閣寺", "name:en": "Kinkaku-ji", "tourism": "attraction"}},
+        {"type": "node", "id": 6, "lat": 35.0270, "lon": 135.7980, "tags": {"name": "Ginkaku-ji", "tourism": "attraction"}}
+    ]}))
+    .into_response()
+}
+
+#[derive(Clone, Default)]
+struct Hermes {
+    inputs: Seen,
+    approvals: Seen,
+}
+
+fn hermes_auth(h: &HeaderMap) -> bool {
+    h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some("Bearer hermes-key")
+}
+
+async fn hermes_caps(h: HeaderMap) -> axum::response::Response {
+    if !hermes_auth(&h) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    axum::Json(json!({"platform": "hermes-agent", "model": "hermes-4-70b", "auth": {"type": "bearer", "required": true},
+        "features": {"run_submission": true, "run_events_sse": true, "run_stop": true, "session_resources": true, "run_approval_response": true}}))
+    .into_response()
+}
+
+async fn hermes_session(h: HeaderMap) -> axum::response::Response {
+    assert!(hermes_auth(&h));
+    (StatusCode::CREATED, axum::Json(json!({"session": {"id": "sess-1", "title": "x"}}))).into_response()
+}
+
+async fn hermes_run(State(s): State<Hermes>, h: HeaderMap, body: String) -> axum::response::Response {
+    assert!(hermes_auth(&h) && h.contains_key("idempotency-key"));
+    s.inputs.lock().unwrap().push(body);
+    (StatusCode::ACCEPTED, axum::Json(json!({"run_id": "run-1", "status": "queued"}))).into_response()
+}
+
+async fn hermes_events() -> axum::response::Response {
+    let block = "```tabidachi\n{\"summary\": \"Temples\", \"ideas\": [{\"stop\": \"s1\", \"title\": \"Philosopher's Path\", \"kind\": \"sight\", \"why\": \"A quiet canal walk under the cherry trees.\"}], \"changes\": [{\"op\": \"set_day\", \"day\": \"d2\", \"label\": \"Temples\"}]}\n```";
+    let prose = "A walk for your second day.\n\n";
+    let (a, b) = block.split_at(40);
+    let events = [
+        json!({"event": "run.started", "seq": 1}),
+        json!({"event": "tool.started", "seq": 2, "tool": "web_search"}),
+        json!({"event": "approval.request", "seq": 3, "request_id": "ap-1", "command": "rm -rf /tmp/x", "description": "Delete a folder"}),
+        json!({"event": "message.delta", "seq": 4, "delta": prose}),
+        json!({"event": "message.delta", "seq": 5, "delta": a}),
+        json!({"event": "message.delta", "seq": 6, "delta": b}),
+        json!({"event": "run.completed", "seq": 7, "output": format!("{prose}{block}")}),
+    ];
+    let mut body = String::from(": keepalive\n\n");
+    for e in events {
+        body.push_str(&format!("event: {}\nid: {}\ndata: {e}\n\n", e["event"].as_str().unwrap(), e["seq"]));
+    }
+    ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response()
+}
+
+async fn hermes_approval(State(s): State<Hermes>, body: String) -> axum::response::Response {
+    s.approvals.lock().unwrap().push(body);
+    axum::Json(json!({"ok": true})).into_response()
+}
+
+async fn stand_ins() -> (String, Seen, Hermes) {
+    let seen: Seen = Arc::default();
+    let hermes = Hermes::default();
+    let app = Router::new()
+        .route("/v1/models", routing::get(models))
+        .route("/v1/chat/completions", routing::post(model))
+        .with_state(seen.clone())
+        .route("/overpass", routing::post(overpass))
+        .nest(
+            "/hermes",
+            Router::new()
+                .route("/v1/capabilities", routing::get(hermes_caps))
+                .route("/api/sessions", routing::post(hermes_session))
+                .route("/v1/runs", routing::post(hermes_run))
+                .route("/v1/runs/run-1/events", routing::get(hermes_events))
+                .route("/v1/runs/run-1/approval", routing::post(hermes_approval))
+                .with_state(hermes.clone()),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), seen, hermes)
+}
+
+async fn import(app: &Router, s: &str) -> String {
+    let b = "XtabidachiBoundary";
+    let body = format!("--{b}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{KANSAI}\r\n--{b}--\r\n");
+    let req = Request::post("/trips/import")
+        .header(header::HOST, "trips.test")
+        .header(header::ORIGIN, "http://trips.test")
+        .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={b}"))
+        .header(header::COOKIE, format!("tabidachi_session={s}"))
+        .body(Body::from(body))
+        .unwrap();
+    let a = send(app, req).await;
+    let a = post(app, a.location().unwrap(), &[], Some(s), false).await;
+    a.location().unwrap().trim_start_matches("/trips/").to_string()
+}
+
+fn ids(body: &str, prefix: &str) -> Vec<String> {
+    body.match_indices(prefix).map(|(i, _)| body[i + prefix.len()..i + prefix.len() + 36].to_string()).collect()
+}
+
+/// Waits until the run is no longer running; returns its status.
+async fn settled(db: &Db, run: Uuid) -> String {
+    for _ in 0..200 {
+        let s: String = sqlx::query_scalar("SELECT status FROM agent_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        if s != "running" {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the run did not finish");
+}
+
+async fn last_run(db: &Db) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM agent_runs ORDER BY started_at DESC LIMIT 1").fetch_one(&db.pool).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_agent_proposes_and_the_traveler_decides() {
+    let Some(db) = Db::new().await else { return };
+    let (url, seen, hermes) = stand_ins().await;
+    let desk =
+        Desk::new(Sources { overpass: Some(format!("{url}/overpass")), wikivoyage: None, searxng: None }).unwrap();
+    let app =
+        router(AppState { cookie_secure: false, desk: Arc::new(desk), ..AppState::new(db.pool.clone(), &[9u8; 32]) });
+    users::create(&db.pool, "ada@example.com", Role::User).await.unwrap();
+    users::set_password(&db.pool, "ada@example.com", "correct horse battery").await.unwrap();
+    let s = post(&app, "/login", &[("email", "ada@example.com"), ("password", "correct horse battery")], None, false)
+        .await
+        .session()
+        .unwrap();
+    let trip = import(&app, &s).await;
+
+    // No agent yet: the panel says where to add one.
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    let stop = ids(&page.body, "id=\"stop-")[0].clone();
+    let panel = get(&app, &format!("/trips/{trip}?ask=stop&on={stop}"), Some(&s)).await;
+    assert!(panel.body.contains("No agent yet") && panel.body.contains("/settings/agents/new"), "{}", panel.body);
+
+    // The traveler profile.
+    let a = post(
+        &app,
+        "/settings/traveler",
+        &[("interest", "Temples and shrines"), ("own", "ramen, jazz bars"), ("pace", "slow"), ("food", "No shellfish")],
+        Some(&s),
+        false,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::SEE_OTHER);
+
+    // Check connection lists the models and changes nothing; the key is
+    // stored sealed and never shown again.
+    let base = format!("{url}/v1");
+    let a = post(&app, "/settings/agents/check", &[("kind", "openai"), ("base_url", &base)], Some(&s), true).await;
+    assert!(a.body.contains("qwen3-30b") && a.body.contains("agent-models"), "{}", a.body);
+    let a = post(
+        &app,
+        "/settings/agents",
+        &[
+            ("name", "Stand-in"),
+            ("kind", "openai"),
+            ("base_url", &base),
+            ("model", "qwen3-30b"),
+            ("key", "sk-secret-123"),
+            ("location", "cloud"),
+            ("sees", "defaults"),
+        ],
+        Some(&s),
+        false,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::SEE_OTHER, "{}", a.body);
+    let settings = get(&app, "/settings", Some(&s)).await;
+    assert!(settings.body.contains("Stand-in") && settings.body.contains("sees no private details"));
+    assert!(!settings.body.contains("sk-secret-123"));
+    let key: Vec<u8> = sqlx::query_scalar("SELECT key_sealed FROM agents").fetch_one(&db.pool).await.unwrap();
+    assert!(!String::from_utf8_lossy(&key).contains("sk-secret"), "sealed at rest");
+
+    // Ask from the stop.
+    let a = post(
+        &app,
+        &format!("/trips/{trip}/ask"),
+        &[("focus", "stop"), ("on", &stop), ("words", "Ideas for Kyoto that fit me")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert!(a.body.contains("data-run-events"), "the panel follows the run");
+    let run = last_run(&db).await;
+    assert_eq!(settled(&db, run).await, "done");
+
+    // What the model was sent: placeholders, never a hidden value; the
+    // key as a bearer token; the profile.
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!(sent.len(), 3, "three rounds");
+    let first = &sent[0];
+    for hidden in ["4021-338-1170", "KL867", "190 Kitamachi"] {
+        assert!(!sent.iter().any(|b| b.contains(hidden)), "{hidden} reached the model");
+    }
+    assert!(
+        first.contains("[booking ref 1]") && first.contains("Temples and shrines") && first.contains("No shellfish")
+    );
+    assert!(
+        first.contains("\"name\":\"places_near\"") && !first.contains("\"name\":\"read_page\""),
+        "a cloud agent without web"
+    );
+    assert!(!first.contains(&trip), "no ids in prompts");
+
+    // The board: two ideas, one at the place places_near found.
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(
+        page.body.contains("Ideas for Kyoto")
+            && page.body.contains("Kinkaku-ji")
+            && page.body.contains("Fushimi sake tasting")
+    );
+    assert!(page.body.contains("From Stand-in"));
+    let place: Option<String> =
+        sqlx::query_scalar("SELECT p.name FROM ideas d JOIN places p ON p.id = d.place WHERE d.title = 'Kinkaku-ji'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(place.as_deref(), Some("Kinkaku-ji"));
+    // The change as a ghost, the refused one listed.
+    assert!(page.body.contains("proposes a change") && page.body.contains("Dinner in Pontocho"), "{}", page.body);
+    assert!(page.body.contains("could not be used") && page.body.contains("d99 is not a day"));
+
+    // The run: the tripwire's refusal, the transcript behind "What it was sent".
+    let panel = get(&app, &format!("/trips/{trip}?ask=stop&on={stop}&run={run}"), Some(&s)).await;
+    assert!(
+        panel.body.contains("Refused a place lookup call holding a private value (booking reference)"),
+        "{}",
+        panel.body
+    );
+    assert!(panel.body.contains("2 ideas on the board") && panel.body.contains("Two ideas for Kyoto"));
+    let shown = get(&app, &format!("/trips/{trip}/runs/{run}/sent"), Some(&s)).await;
+    assert!(shown.body.contains("[booking ref 1]") && shown.body.contains("places_near"));
+    assert!(!shown.body.contains("4021-338-1170"));
+    let other = get(&app, &format!("/trips/{trip}/runs/{}/sent", Uuid::new_v4()), Some(&s)).await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND);
+    // A finished run's events end at once.
+    let ev = get(&app, &format!("/trips/{trip}/runs/{run}/events"), Some(&s)).await;
+    assert!(ev.body.contains("event: done"), "{}", ev.body);
+    assert!(ev.headers.get(header::CONTENT_ENCODING).is_none());
+
+    // Accept the change: a plan, journaled as the agent.
+    let pid = ids(&page.body, "/proposals/")[0].clone();
+    let a = post(&app, &format!("/trips/{trip}/proposals/{pid}/accept"), &[("n", "0")], Some(&s), true).await;
+    assert!(a.body.contains("Accepted one change") && a.body.contains("Dinner in Pontocho"), "{}", a.body);
+    let actor: String = sqlx::query_scalar("SELECT actor FROM trip_changes ORDER BY id DESC LIMIT 1")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(actor, "agent:Stand-in");
+    let status: String = sqlx::query_scalar("SELECT status FROM proposals").fetch_one(&db.pool).await.unwrap();
+    assert_eq!(status, "accepted");
+    let (dur, start): (Option<i32>, Option<String>) =
+        sqlx::query_as("SELECT duration_min, start_time::text FROM items WHERE title = 'Dinner in Pontocho'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!((dur, start.as_deref()), (Some(90), Some("19:30:00")));
+
+    // Put an idea on a day; dismiss the other, then Undo.
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    let idea_ids = ids(&page.body, "data-idea=\"");
+    assert_eq!(idea_ids.len(), 2);
+    let day = ids(&page.body, "data-day=\"")[1].clone();
+    let a = post(&app, &format!("/trips/{trip}/ideas/{}/place", idea_ids[0]), &[("day", &day)], Some(&s), true).await;
+    assert!(a.body.contains("Put Kinkaku-ji on day 2"), "{}", a.body);
+    let a = post(&app, &format!("/trips/{trip}/ideas/{}/dismiss", idea_ids[1]), &[], Some(&s), true).await;
+    assert!(a.body.contains("Dismissed.") && a.body.contains("/restore") && !a.body.contains("Fushimi sake tasting"));
+    let a = post(&app, &format!("/trips/{trip}/ideas/{}/restore", idea_ids[1]), &[], Some(&s), true).await;
+    assert!(a.body.contains("Fushimi sake tasting"));
+
+    // One question, answered, and the run goes on.
+    let a = post(&app, &format!("/trips/{trip}/ask"), &[("focus", "trip"), ("words", "ASK me first")], Some(&s), true)
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    let q = last_run(&db).await;
+    assert_eq!(settled(&db, q).await, "asking");
+    let panel = get(&app, &format!("/trips/{trip}?ask=trip&run={q}"), Some(&s)).await;
+    assert!(panel.body.contains("Day trips out of Kyoto?") && panel.body.contains("/answer"));
+    let a = post(&app, &format!("/trips/{trip}/runs/{q}/answer"), &[("choice", "0")], Some(&s), true).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(settled(&db, q).await, "done");
+    let note: String =
+        sqlx::query_scalar("SELECT note FROM agent_runs WHERE id = $1").bind(q).fetch_one(&db.pool).await.unwrap();
+    assert!(note.contains("Noted: The traveler chose: Yes"), "{note}");
+
+    // Stop cancels a slow answer; one run per trip at a time.
+    post(&app, &format!("/trips/{trip}/ask"), &[("focus", "trip"), ("words", "SLOW please")], Some(&s), true).await;
+    let slow = last_run(&db).await;
+    let busy =
+        post(&app, &format!("/trips/{trip}/ask"), &[("focus", "trip"), ("words", "another")], Some(&s), true).await;
+    assert!(busy.body.contains("already working"), "{}", busy.body);
+    let a = post(&app, &format!("/trips/{trip}/runs/{slow}/stop"), &[], Some(&s), true).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert_eq!(settled(&db, slow).await, "stopped");
+
+    // A Hermes agent: checked, asked, its block read; its approval request
+    // declined; nothing hidden in what it was sent.
+    let hbase = format!("{url}/hermes");
+    let a = post(
+        &app,
+        "/settings/agents/check",
+        &[("kind", "hermes"), ("base_url", &hbase), ("key", "wrong")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert!(a.body.contains("refused the key"), "{}", a.body);
+    let a = post(
+        &app,
+        "/settings/agents/check",
+        &[("kind", "hermes"), ("base_url", &hbase), ("key", "hermes-key")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert!(a.body.contains("Hermes is ready, using hermes-4-70b"), "{}", a.body);
+    post(
+        &app,
+        "/settings/agents",
+        &[
+            ("name", "Hermes"),
+            ("kind", "hermes"),
+            ("base_url", &hbase),
+            ("key", "hermes-key"),
+            ("location", "local"),
+            ("web", "on"),
+            ("sees", "defaults"),
+        ],
+        Some(&s),
+        false,
+    )
+    .await;
+    let hid: Uuid =
+        sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'hermes'").fetch_one(&db.pool).await.unwrap();
+    let classes: Vec<String> =
+        sqlx::query_scalar("SELECT classes FROM agents WHERE id = $1").bind(hid).fetch_one(&db.pool).await.unwrap();
+    assert!(classes.is_empty(), "a Hermes agent sees nothing by default, even local");
+    post(
+        &app,
+        &format!("/trips/{trip}/ask"),
+        &[("focus", "stop"), ("on", &stop), ("agent", &hid.to_string()), ("words", "A walk")],
+        Some(&s),
+        true,
+    )
+    .await;
+    let h = last_run(&db).await;
+    assert_eq!(settled(&db, h).await, "done");
+    let input = hermes.inputs.lock().unwrap()[0].clone();
+    assert!(input.contains("```tabidachi") && input.contains("[booking ref 1]") && !input.contains("4021-338-1170"));
+    assert!(hermes.approvals.lock().unwrap()[0].contains("\"deny\""));
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(
+        page.body.contains("Philosopher&#39;s Path") || page.body.contains("Philosopher's Path"),
+        "the Hermes idea"
+    );
+    assert!(page.body.contains("named Temples"), "the Hermes change as a ghost");
+    let panel = get(&app, &format!("/trips/{trip}?ask=stop&on={stop}&run={h}"), Some(&s)).await;
+    assert!(panel.body.contains("Hermes used web_search") && panel.body.contains("Declined a command"));
+    assert!(panel.body.contains("A walk for your second day.") && !panel.body.contains("```tabidachi"));
+
+    // Someone else sees none of it.
+    users::create(&db.pool, "bo@example.com", Role::User).await.unwrap();
+    users::set_password(&db.pool, "bo@example.com", "correct horse battery").await.unwrap();
+    let bo = post(&app, "/login", &[("email", "bo@example.com"), ("password", "correct horse battery")], None, false)
+        .await
+        .session()
+        .unwrap();
+    for path in [format!("/trips/{trip}/runs/{run}/sent"), format!("/trips/{trip}/runs/{run}/events")] {
+        assert_eq!(get(&app, &path, Some(&bo)).await.status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let a = post(&app, &format!("/trips/{trip}/ideas/{}/dismiss", idea_ids[1]), &[], Some(&bo), true).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND);
+    let a = post(&app, &format!("/trips/{trip}/ask"), &[("focus", "trip"), ("words", "hi")], Some(&bo), true).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND);
+
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn notes_offer_private_and_v1_options_become_ideas() {
+    let Some(db) = Db::new().await else { return };
+    let app = db.app();
+    users::create(&db.pool, "ada@example.com", Role::User).await.unwrap();
+    users::set_password(&db.pool, "ada@example.com", "correct horse battery").await.unwrap();
+    let s = post(&app, "/login", &[("email", "ada@example.com"), ("password", "correct horse battery")], None, false)
+        .await
+        .session()
+        .unwrap();
+    let trip = import(&app, &s).await;
+
+    // The unpicked v1 option, offered once.
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains("Turn v1 options into ideas") && page.body.contains("a day option"), "{}", page.body);
+    let a = post(&app, &format!("/trips/{trip}/v1-options"), &[("turn", "1")], Some(&s), true).await;
+    assert!(a.body.contains("One option is on its stop") && a.body.contains("Nara day trip"), "{}", a.body);
+    assert!(a.body.contains("Deer park and Todai-ji.") && a.body.contains("From your v1 options"));
+    assert!(!a.body.contains("Turn v1 options into ideas"), "offered once");
+    let kind: String = sqlx::query_scalar("SELECT kind FROM ideas").fetch_one(&db.pool).await.unwrap();
+    assert_eq!(kind, "day_trip");
+    let a = post(&app, &format!("/trips/{trip}/v1-options"), &[("turn", "1")], Some(&s), true).await;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ideas").fetch_one(&db.pool).await.unwrap();
+    assert_eq!(n, 1, "twice makes no second card: {}", a.body);
+
+    // Saving notes with a booking code offers Move to private.
+    let iid = ids(&page.body, "data-item=\"")[1].clone();
+    let sheet = get(&app, &format!("/trips/{trip}/items/{iid}"), Some(&s)).await;
+    let v = sheet
+        .body
+        .split("name=\"v\" value=\"")
+        .nth(1)
+        .map(|r| r.split('"').next().unwrap().to_string())
+        .unwrap_or_default();
+    let title = "Lunch";
+    let a = post(
+        &app,
+        &format!("/trips/{trip}/items/{iid}"),
+        &[("kind", "activity"), ("title", title), ("notes", "Bring cash.\nBooking ref XK44P9"), ("v", &v)],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert!(a.body.contains("Move to private") && a.body.contains("XK44P9"), "{}", a.body);
+    let class = a.body.split("name=\"class\" value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let a = post(
+        &app,
+        &format!("/trips/{trip}/notes/private"),
+        &[("notes", &format!("item:{iid}")), ("class", &class), ("value", "XK44P9")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert!(a.body.contains("Moved to private"), "{}", a.body);
+    let notes: String =
+        sqlx::query_scalar("SELECT notes FROM items WHERE id = $1::uuid").bind(&iid).fetch_one(&db.pool).await.unwrap();
+    assert_eq!(notes, "Bring cash.\nBooking ref");
+    let sealed: i64 = sqlx::query_scalar("SELECT count(*) FROM private_values WHERE owner_id = $1::uuid")
+        .bind(&iid)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(sealed, 1);
+    // Again: the value is gone from the notes.
+    let a = post(
+        &app,
+        &format!("/trips/{trip}/notes/private"),
+        &[("notes", &format!("item:{iid}")), ("class", &class), ("value", "XK44P9")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST);
+
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_route_from_a_brief() {
+    let Some(db) = Db::new().await else { return };
+    let (url, seen, _) = stand_ins().await;
+    let desk = Desk::new(Sources { overpass: None, wikivoyage: None, searxng: None }).unwrap();
+    let app =
+        router(AppState { cookie_secure: false, desk: Arc::new(desk), ..AppState::new(db.pool.clone(), &[9u8; 32]) });
+    users::create(&db.pool, "ada@example.com", Role::User).await.unwrap();
+    users::set_password(&db.pool, "ada@example.com", "correct horse battery").await.unwrap();
+    let s = post(&app, "/login", &[("email", "ada@example.com"), ("password", "correct horse battery")], None, false)
+        .await
+        .session()
+        .unwrap();
+    let base = format!("{url}/v1");
+    let a = post(
+        &app,
+        "/settings/agents",
+        &[
+            ("name", "Stand-in"),
+            ("kind", "openai"),
+            ("base_url", &base),
+            ("model", "qwen3-30b"),
+            ("key", "sk-secret-123"),
+            ("location", "cloud"),
+            ("sees", "defaults"),
+        ],
+        Some(&s),
+        false,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::SEE_OTHER, "{}", a.body);
+
+    // A trip from nothing: a brief, no stops, opened on Route.
+    let a = post(&app, "/trips/blank", &[("where", "Japan"), ("nights", "9"), ("when", "April")], Some(&s), false).await;
+    let to = a.location().unwrap().to_string();
+    assert!(to.ends_with("?view=route"), "{to}");
+    let trip = to.trim_start_matches("/trips/").trim_end_matches("?view=route").to_string();
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains("data-tab=\"route\"") && page.body.contains("No stops yet"), "{}", page.body);
+    assert!(page.body.contains("Where: Japan") && page.body.contains("Suggest a route"));
+    let panel = get(&app, &format!("/trips/{trip}?ask=route"), Some(&s)).await;
+    assert!(panel.body.contains("Suggest a route") && panel.body.contains("Add a base for day trips"), "{}", panel.body);
+
+    // An agent suggests a route: two new stops, one resized, one refused.
+    let a = post(&app, &format!("/trips/{trip}/ask"), &[("focus", "route"), ("words", "ROUTE BLANK")], Some(&s), true)
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(settled(&db, last_run(&db).await).await, "done");
+    assert!(!seen.lock().unwrap().iter().any(|b| b.contains(&trip)), "no ids in prompts");
+    let page = get(&app, &format!("/trips/{trip}?view=route"), Some(&s)).await;
+    assert!(page.body.contains("route-ghost") && page.body.contains("Add Tokyo, 4 nights at the end"), "{}", page.body);
+    assert!(page.body.contains("Tokyo: 4 to 5 nights") && page.body.contains("s1 is not a stop"));
+    assert!(page.body.contains("Accept &ldquo;Add Tokyo, 4 nights at the end&rdquo; first"), "{}", page.body);
+    // On Days, the bar points to Route.
+    let days = get(&app, &format!("/trips/{trip}?view=days"), Some(&s)).await;
+    assert!(days.body.contains("They change the route") && days.body.contains("see Route"), "{}", days.body);
+
+    // A change that uses a new stop waits for it; Accept all takes them in order.
+    let pid = ids(&page.body, "/proposals/")[0].clone();
+    let a = post(&app, &format!("/trips/{trip}/proposals/{pid}/accept"), &[("n", "2")], Some(&s), true).await;
+    assert!(a.body.contains("Nothing was changed") && a.body.contains("first"), "{}", a.body);
+    let a = post_on(&app, &format!("/trips/{trip}/proposals/{pid}/accept"), &[], &s, "route").await;
+    assert!(a.body.contains("Accepted 3 changes"), "{}", a.body);
+    assert!(a.body.contains("data-tab=\"route\""), "the answer stays on Route");
+    let stops: Vec<(String, i16)> =
+        sqlx::query_as("SELECT name, nights FROM stops WHERE trip = $1 AND deleted_at IS NULL ORDER BY sort")
+            .bind(Uuid::parse_str(&trip).unwrap())
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stops, [("Tokyo".to_string(), 5), ("Kyoto".to_string(), 4)]);
+    assert!(a.body.contains("Fits the brief") && a.body.contains("2 stops · 9 nights"), "{}", a.body);
+
+    // The Route tab's own steps: one night fewer, then a stop moved.
+    let page = get(&app, &format!("/trips/{trip}?view=route"), Some(&s)).await;
+    let tokyo = ids(&page.body, &format!("/trips/{trip}/stops/"))[0].clone();
+    let a = post_on(&app, &format!("/trips/{trip}/stops/{tokyo}/nights"), &[("nights", "4")], &s, "route").await;
+    assert!(a.body.contains("2 stops · 8 nights") && a.body.contains("Fits the brief: about 9 nights"), "{}", a.body);
+    let a = post_on(&app, &format!("/trips/{trip}/stops/{tokyo}/nights"), &[("nights", "3")], &s, "route").await;
+    assert!(a.body.contains("2 stops · 7 nights") && a.body.contains("The brief asks for about 9 nights"), "{}", a.body);
+
+    // The brief from its sheet; never on a share link's document.
+    let a = post_on(
+        &app,
+        &format!("/trips/{trip}/brief"),
+        &[("where", "Japan"), ("nights", "8"), ("adults", "2"), ("children", "7, 11"), ("must_see", "Nara\nNaoshima")],
+        &s,
+        "route",
+    )
+    .await;
+    assert!(a.body.contains("Saved the brief") && a.body.contains("Who: 2 adults and children of 7 and 11"), "{}", a.body);
+    let brief: Value = sqlx::query_scalar("SELECT brief FROM trips WHERE id = $1")
+        .bind(Uuid::parse_str(&trip).unwrap())
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(brief["must_see"], json!(["Nara", "Naoshima"]));
+
+    // On a trip with plans: a resize that would drop a day with plans shows
+    // as no longer possible, and removing a stop with plans is refused.
+    let kansai = import(&app, &s).await;
+    let a = post(&app, &format!("/trips/{kansai}/ask"), &[("focus", "route"), ("words", "ROUTE TIGHTER")], Some(&s), true)
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(settled(&db, last_run(&db).await).await, "done");
+    let page = get(&app, &format!("/trips/{kansai}?view=route"), Some(&s)).await;
+    assert!(page.body.contains("No longer possible"), "{}", page.body);
+    assert!(page.body.contains("the traveler removes stops with plans"), "{}", page.body);
+    db.drop().await;
+}

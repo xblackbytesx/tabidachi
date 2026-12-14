@@ -1,0 +1,45 @@
+{%- import "_icons.html" as icons -%}
+{%- import "_cover.html" as covers -%}
+{#- The trip's head: title, dates, actions. Expects `t` and `oob`. -#}
+<header id="trip-head" class="hero trip-head{% if t.cover.is_some() %} has-cover{% endif %}" data-accent="{{ t.accent }}" aria-labelledby="trip-title"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  {% if let Some(c) = t.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
+  <div class="hero-text">
+    <p class="eyebrow">{{ t.dates }}</p>
+    <h1 id="trip-title">{{ t.title }}</h1>
+    <p class="trip-summary">{{ t.summary }}</p>
+  </div>
+  <div class="trip-actions">
+    {% if t.editable %}
+    <details class="edit trip-edit">
+      <summary class="quiet-button">{% call icons::icon("edit") %}{% endcall %}Title and dates</summary>
+      <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/head" hx-post="/trips/{{ t.id }}/head" hx-target="#itinerary" hx-swap="outerHTML">
+        <input type="hidden" name="v" value="{{ t.version }}">
+        <label class="field">Title
+          <input name="title" value="{{ t.title }}" required maxlength="200">
+        </label>
+        <label class="field">First day
+          <span class="hint">Leave it empty while the dates are open; every day follows from it.</span>
+          <input type="date" name="start" value="{{ t.start_value }}">
+        </label>
+        <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+      </form>
+    </details>
+    <a class="quiet-button" href="/trips/{{ t.id }}?ask=trip" hx-get="/trips/{{ t.id }}/ask?focus=trip" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
+    <a class="quiet-button" href="/trips/{{ t.id }}?share=1" hx-get="/trips/{{ t.id }}/share" hx-target="#sheet" hx-push-url="false">{% call icons::icon("link") %}{% endcall %}Share</a>
+    <details class="edit trip-export">
+      <summary class="quiet-button">{% call icons::icon("download") %}{% endcall %}Download</summary>
+      <form class="stacked-form edit-form" method="get" action="/trips/{{ t.id }}/export" hx-boost="false">
+        <p class="hint">The whole trip as a file: your backup, and how it moves to another Tabidachi.</p>
+        <label class="check"><input type="checkbox" name="private" value="1" checked> Include private values (booking references, flight numbers)</label>
+        <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("download") %}{% endcall %}Download</button></div>
+      </form>
+    </details>
+    {% endif %}
+    <button type="button" class="quiet-button" data-print>{% call icons::icon("print") %}{% endcall %}Print</button>
+    {% if t.editable %}
+    <form method="post" action="/trips/{{ t.id }}/delete" data-confirm="Delete {{ t.title }} and everything in it? This cannot be undone.">
+      <button type="submit" class="quiet-button">{% call icons::icon("trash") %}{% endcall %}Delete trip</button>
+    </form>
+    {% endif %}
+  </div>
+</header>

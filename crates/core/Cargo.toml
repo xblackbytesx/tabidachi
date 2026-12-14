@@ -1,0 +1,19 @@
+[package]
+name = "tabidachi-core"
+description = "Tabidachi core: the domain and every rule that needs no IO"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+uuid = { version = "1", features = ["serde"] }
+# Civil dates and times only (no clock, no zone database here).
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
+# The v1 import reads loosely typed JSON (strings where numbers belong).
+serde_json = "1"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["serde", "v4"] }

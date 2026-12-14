@@ -1,0 +1,20 @@
+{%- import "_icons.html" as icons -%}
+{#- A place field: the current place, an explicit search (no lookups
+    while typing; Nominatim's policy and ours), results, and Clear. -#}
+{%- macro field(pf) -%}
+<div class="place-field">
+  <p class="place-current">{% call icons::icon("pin") %}{% endcall %}{% if pf.current.is_empty() %}<span class="hint">No place on the map yet</span>{% else %}<strong>{{ pf.current }}</strong>{% endif %}</p>
+  <form class="place-search" action="/trips/{{ pf.trip }}/places/search" hx-get="/trips/{{ pf.trip }}/places/search" hx-target="next .place-results" hx-swap="innerHTML">
+    <input type="hidden" name="for" value="{{ pf.owner }}">
+    <input type="search" name="q" aria-label="Search for a place" placeholder="Search OpenStreetMap" maxlength="200" autocomplete="off" required>
+    <button type="submit">Search</button>
+  </form>
+  <div class="place-results" aria-live="polite"></div>
+  {% if !pf.current.is_empty() %}
+  <form method="post" action="/trips/{{ pf.trip }}/places/clear" hx-post="/trips/{{ pf.trip }}/places/clear" hx-target="{{ pf.target }}" hx-swap="{{ pf.swap }}">
+    <input type="hidden" name="owner" value="{{ pf.owner }}">
+    <button type="submit" class="quiet-button">Clear the place</button>
+  </form>
+  {% endif %}
+</div>
+{%- endmacro -%}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}Join · Tabidachi{% endblock %}
+{% block bare %}
+<section class="sign-in" aria-labelledby="join-title">
+  <div class="horizon" aria-hidden="true"></div>
+  <header class="sign-in-head">
+    <p class="brand-mark">{% call icons::icon("logo") %}{% endcall %}<span>Tabidachi</span></p>
+    <h1 id="join-title">{% if valid %}You're invited{% else %}This link has run out{% endif %}</h1>
+    {% if valid %}<p class="lede">Create your account{% if admin %} (as an admin){% endif %} and start planning.</p>{% endif %}
+  </header>
+  {% if let Some(e) = error %}<p class="notice notice-error" role="alert">{{ e }}</p>{% endif %}
+  {% if valid %}
+  <form method="post" action="/invite/{{ token }}" class="stacked-form">
+    <label class="field">Email <input type="email" name="email" value="{{ email }}" autocomplete="username" autocapitalize="none" required autofocus></label>
+    <label class="field">Name <span class="hint">What Tabidachi calls you.</span><input type="text" name="name" value="{{ name }}" maxlength="60" autocomplete="nickname"></label>
+    <label class="field">Password <span class="hint">At least 10 characters.</span><input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+    <label class="field">Password again <input type="password" name="password2" minlength="10" autocomplete="new-password" required></label>
+    <button type="submit" class="primary-button">Create account</button>
+  </form>
+  {% else %}
+  <p>Invite links work once and expire after a week. Ask for a new one.</p>
+  {% endif %}
+</section>
+{% endblock %}

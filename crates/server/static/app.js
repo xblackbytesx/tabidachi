@@ -1,0 +1,237 @@
+// Tabidachi: the few client-side bits HTMX does not cover. No inline
+// handlers (the CSP forbids them): everything hangs off data- attributes,
+// delegated from document so swapped-in content works too.
+(function () {
+  "use strict";
+
+  // Accents travel as data-accent="#rrggbb" (a stop's color, from its cover
+  // photo). The CSP forbids inline styles in markup, so they are applied
+  // here through the CSSOM, which the CSP allows.
+  var HEX = /^#[0-9a-f]{6}$/i;
+  function applyAccents(root) {
+    var els = root.querySelectorAll("[data-accent]");
+    for (var i = 0; i < els.length; i++) {
+      var v = els[i].getAttribute("data-accent");
+      if (!HEX.test(v)) continue;
+      els[i].style.setProperty("--accent-source", v);
+      els[i].style.setProperty("--on-accent", onAccent(v));
+    }
+  }
+  // White on the accent while it reaches 3:1 (bold numerals), else black:
+  // the same rule as the map markers (maps.rs ink_on).
+  function onAccent(hex) {
+    var l = 0;
+    var w = [0.2126, 0.7152, 0.0722];
+    for (var k = 0; k < 3; k++) {
+      var c = parseInt(hex.substr(1 + 2 * k, 2), 16) / 255;
+      l += w[k] * (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    }
+    return 1.05 / (l + 0.05) >= 3 ? "#ffffff" : "#000000";
+  }
+  document.addEventListener("DOMContentLoaded", function () { applyAccents(document); });
+  document.addEventListener("htmx:load", function (e) { applyAccents(e.target); });
+
+  // <button data-copy="#selector">: copy that element's text.
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    var src = document.querySelector(btn.getAttribute("data-copy"));
+    if (!src || !navigator.clipboard) return;
+    navigator.clipboard.writeText(src.textContent.trim()).then(function () {
+      var old = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    });
+  });
+
+  // <form data-confirm="Question?">: ask before submitting. Capture phase:
+  // the body is hx-boost, and HTMX's own submit listener sits on the form,
+  // so a bubbling listener would run after HTMX had already sent it
+  // (found in Converge). Stopping the event here stops both.
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (form.matches && form.matches("form[data-confirm]") && !window.confirm(form.getAttribute("data-confirm"))) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // A refused action's reason lands in #flash at the top of the page; the
+  // form may be far below it (the password form on a phone), so bring it
+  // into view.
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (e.target && e.target.id === "flash" && e.target.firstElementChild) {
+      e.target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  });
+
+  // Clear the flash box when a new request starts, so old notices do not
+  // linger; not for a request from the notice itself (its Undo button).
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var f = document.getElementById("flash");
+    if (f && !f.contains(e.target)) f.innerHTML = "";
+  });
+
+  // <button data-print>: the print stylesheet does the rest.
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-print]")) window.print();
+  });
+
+  // Paper is light: print in the light theme whatever the screen uses, by
+  // either button or the browser's own Print, then put the theme back.
+  var screenTheme = null;
+  // Phrasebooks are folded on screen and open on paper; the ones the
+  // reader had folded are folded again afterwards.
+  var foldedForPrint = [];
+  window.addEventListener("beforeprint", function () {
+    screenTheme = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", "light");
+    foldedForPrint = Array.prototype.filter.call(document.querySelectorAll("details.phrasebook"), function (d) {
+      return !d.open;
+    });
+    foldedForPrint.forEach(function (d) { d.open = true; });
+  });
+  window.addEventListener("afterprint", function () {
+    if (screenTheme === null) document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", screenTheme);
+    foldedForPrint.forEach(function (d) { d.open = false; });
+    foldedForPrint = [];
+  });
+
+  // The sheet's close link works without script (it reloads the trip);
+  // with script it just empties the sheet.
+  function closeSheet() {
+    var host = document.getElementById("sheet");
+    if (host && host.firstElementChild) {
+      host.innerHTML = "";
+      return true;
+    }
+    return false;
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-close-sheet]");
+    if (a && closeSheet()) e.preventDefault();
+  });
+
+  // In-place editors are <details class="edit">: one open at a time, the
+  // first field focused, Escape closes (the innermost first).
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.matches || !d.matches("details.edit") || !d.open) return;
+    var open = document.querySelectorAll("details.edit[open]");
+    for (var i = 0; i < open.length; i++) if (open[i] !== d && !open[i].contains(d)) open[i].open = false;
+    var field = d.querySelector("input:not([type=hidden]), textarea, select");
+    if (field) field.focus();
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    var open = document.querySelectorAll("details.edit[open]");
+    if (open.length) {
+      var d = open[open.length - 1];
+      d.open = false;
+      var s = d.querySelector("summary");
+      if (s) s.focus();
+      return;
+    }
+    closeSheet();
+  });
+
+  // Dragging a plan, or an idea from a stop's board, onto a day (a
+  // computer with a mouse; the Move menu and "Put on" are the keyboard and
+  // touch path). The drop posts what the menu does, with the plan it lands
+  // after.
+  var dragged = null;
+  document.addEventListener("dragstart", function (e) {
+    var item = e.target.closest && e.target.closest("[data-item], [data-idea]");
+    if (!item) return;
+    dragged = item;
+    item.setAttribute("data-dragging", "");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", item.getAttribute("data-item") || item.getAttribute("data-idea"));
+  });
+  document.addEventListener("dragend", function () {
+    if (dragged) dragged.removeAttribute("data-dragging");
+    dragged = null;
+    var on = document.querySelectorAll("[data-drop]");
+    for (var i = 0; i < on.length; i++) on[i].removeAttribute("data-drop");
+  });
+  function dayAt(e) {
+    return dragged && e.target.closest ? e.target.closest("[data-day]") : null;
+  }
+  document.addEventListener("dragover", function (e) {
+    var day = dayAt(e);
+    if (!day) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    var on = document.querySelectorAll("[data-drop]");
+    for (var i = 0; i < on.length; i++) if (on[i] !== day) on[i].removeAttribute("data-drop");
+    day.setAttribute("data-drop", "on");
+  });
+  document.addEventListener("drop", function (e) {
+    var day = dayAt(e);
+    if (!day) return;
+    e.preventDefault();
+    // After the last plan whose middle is above the pointer.
+    var after = "";
+    var items = day.querySelectorAll("[data-item]");
+    for (var i = 0; i < items.length; i++) {
+      if (items[i] === dragged) continue;
+      var r = items[i].getBoundingClientRect();
+      if (r.top + r.height / 2 < e.clientY) after = items[i].getAttribute("data-item");
+    }
+    var trip = day.closest("[data-trip]").getAttribute("data-trip");
+    var idea = dragged.getAttribute("data-idea");
+    var id = idea || dragged.getAttribute("data-item");
+    var to = idea ? "/trips/" + trip + "/ideas/" + id + "/place" : "/trips/" + trip + "/items/" + id + "/move";
+    window.htmx.ajax("POST", to, {
+      target: "#itinerary",
+      swap: "outerHTML",
+      values: { day: day.getAttribute("data-day"), after: after }
+    });
+  });
+
+  // The agent panel. A preset fills the ask box (it stays editable).
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-fill]");
+    if (!b) return;
+    var box = document.getElementById(b.getAttribute("data-fill"));
+    if (!box) return;
+    box.value = b.getAttribute("data-text");
+    box.focus();
+  });
+
+  // A run in progress: follow its events (rendered HTML from the server),
+  // then fetch the panel and the itinerary again, which show its ideas
+  // and changes. One connection per run.
+  var following = {};
+  function follow(root) {
+    var runs = (root.querySelectorAll ? root : document).querySelectorAll("[data-run-events]");
+    Array.prototype.forEach.call(runs, function (el) {
+      var url = el.getAttribute("data-run-events");
+      if (following[url] || !window.EventSource) return;
+      var es = new EventSource(url);
+      following[url] = es;
+      es.addEventListener("update", function (m) {
+        var now = document.getElementById(el.id) || el;
+        var t = document.createElement("template");
+        t.innerHTML = m.data.trim();
+        var fresh = t.content.firstElementChild;
+        if (!fresh) return;
+        now.innerHTML = fresh.innerHTML;
+        if (window.htmx) window.htmx.process(now);
+      });
+      es.addEventListener("done", function () {
+        es.close();
+        delete following[url];
+        var now = document.getElementById(el.id) || el;
+        var panel = now.getAttribute("data-run-panel");
+        if (!window.htmx) { window.location.reload(); return; }
+        if (panel && document.getElementById("sheet")) window.htmx.ajax("GET", panel, { target: "#sheet" });
+        var trip = document.getElementById("itinerary");
+        if (trip) window.htmx.ajax("GET", window.location.pathname, { target: "#itinerary", select: "#itinerary", swap: "outerHTML" });
+      });
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { follow(document); });
+  document.addEventListener("htmx:load", function (e) { follow(e.target); });
+})();

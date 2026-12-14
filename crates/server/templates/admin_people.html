@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}People · Tabidachi{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow">Admin</p>
+  <h1>People</h1>
+  <p class="lede">Who can sign in here. New people join through a one-time invite link.</p>
+</header>
+<div class="panel-grid">
+<section class="panel flush" aria-labelledby="people-title">
+  <h2 id="people-title" class="panel-heading">Accounts <span class="count">{{ people.len() }}</span></h2>
+  <ul class="rows">
+    {% for p in people %}
+    <li class="row{% if p.disabled %} row-off{% endif %}">
+      <span class="avatar" aria-hidden="true">{{ p.initial }}</span>
+      <div class="row-main">
+        <span class="row-title">{{ p.name }}{% if p.me %} <span class="badge">you</span>{% endif %}{% if p.admin %} <span class="badge badge-accent">admin</span>{% endif %}{% if p.disabled %} <span class="badge badge-warn">disabled</span>{% endif %}</span>
+        <span class="meta">{{ p.email }} · since <time>{{ p.since }}</time></span>
+      </div>
+      <div class="row-actions">
+        <form method="post" action="/admin/people/{{ p.id }}/role">
+          {% if p.admin %}<input type="hidden" name="role" value="user"><button type="submit" class="compact quiet-button">Make traveler</button>
+          {% else %}<input type="hidden" name="role" value="admin"><button type="submit" class="compact quiet-button">Make admin</button>{% endif %}
+        </form>
+        {% if !p.me %}
+          {% if p.disabled %}
+          <form method="post" action="/admin/people/{{ p.id }}/enable"><button type="submit" class="compact quiet-button">Enable</button></form>
+          {% else %}
+          <form method="post" action="/admin/people/{{ p.id }}/disable" data-confirm="Disable {{ p.name }}? They are signed out at once."><button type="submit" class="compact danger-button">Disable</button></form>
+          {% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="panel" aria-labelledby="invite-title">
+  <h2 id="invite-title">Invite someone</h2>
+  <div id="invite-result">
+  <form method="post" action="/admin/invites" hx-post="/admin/invites" hx-target="#invite-result" hx-swap="innerHTML" class="stacked-form">
+    <label class="field">Note <span class="hint">For you: who it is for.</span><input type="text" name="note" maxlength="80" placeholder="Mia"></label>
+    <fieldset class="choice-list">
+      <legend>Role</legend>
+      <label class="choice"><input type="radio" name="role" value="user" checked> Traveler</label>
+      <label class="choice"><input type="radio" name="role" value="admin"> Admin <span class="hint">can invite and manage people</span></label>
+    </fieldset>
+    <div class="button-row"><button type="submit" class="primary-button">Create invite link</button></div>
+  </form>
+  </div>
+  {% if !invites.is_empty() %}
+  <h3>Open invites</h3>
+  <ul class="rows">
+    {% for i in invites %}
+    <li class="row">
+      <div class="row-main">
+        <span class="row-title">{% if i.note.is_empty() %}Invite{% else %}{{ i.note }}{% endif %}{% if i.admin %} <span class="badge badge-accent">admin</span>{% endif %}</span>
+        <span class="meta">Expires <time>{{ i.expires }}</time></span>
+      </div>
+      <div class="row-actions"><form method="post" action="/admin/invites/{{ i.id }}/delete"><button type="submit" class="compact danger-button">Withdraw</button></form></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

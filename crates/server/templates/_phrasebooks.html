@@ -1,0 +1,23 @@
+{#- The trip's phrasebooks, read-only. Expects `phrasebooks`. Collapsed on
+    screen (one tap opens a language); open on paper. -#}
+{% if !phrasebooks.is_empty() %}
+<section class="phrasebooks" aria-labelledby="phrasebooks-title">
+  <h2 id="phrasebooks-title">{% call icons::icon("book") %}{% endcall %}Phrasebook{% if phrasebooks.len() > 1 %}s{% endif %}</h2>
+  {% for b in phrasebooks %}
+  <details class="phrasebook">
+    <summary><span class="phrasebook-language">{{ b.language }}</span> <span class="count">{{ b.count }}</span></summary>
+    {% for (category, phrases) in b.groups %}
+    <h3 class="phrase-category">{{ category }}</h3>
+    <dl class="phrases">
+      {% for p in phrases %}
+      <div class="phrase">
+        <dt>{{ p.english }}</dt>
+        <dd><span class="phrase-local">{{ p.local }}</span>{% if !p.pronunciation.is_empty() %}<span class="phrase-say">{{ p.pronunciation }}</span>{% endif %}{% if !p.notes.is_empty() %}<span class="phrase-notes">{{ p.notes }}</span>{% endif %}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</section>
+{% endif %}

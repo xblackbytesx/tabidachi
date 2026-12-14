@@ -1,0 +1,15 @@
+{#- An import report: the summary and its lines by kind. -#}
+{%- macro body(report) -%}
+<p class="report-summary">{{ report.summary }}</p>
+{% if report.groups.is_empty() %}
+<p class="hint">Everything came across as it was.</p>
+{% endif %}
+{% for g in report.groups %}
+<section class="report-group" data-line="{{ g.kind }}" aria-label="{{ g.label }}">
+  <h3><span class="badge">{{ g.lines.len() }}</span> {{ g.label }}</h3>
+  <ul class="report-lines">
+    {% for (at, text) in g.lines %}<li class="report-line"><span class="report-at">{{ at }}</span>{{ text }}</li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{%- endmacro -%}

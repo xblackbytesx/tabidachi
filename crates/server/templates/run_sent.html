@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}What it was sent · {{ title }} · Tabidachi{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p class="eyebrow"><a href="{{ back }}">{{ title }}</a></p>
+  <h1>What it was sent</h1>
+  <p class="lede">{{ agent }}, asked: {{ ask }}</p>
+  {% if !sees.is_empty() %}<p class="meta">Its settings: it {{ sees }}. Anything else shows below as a placeholder such as [booking ref 1].</p>{% endif %}
+</header>
+{% if messages.is_empty() %}
+<p class="empty-state">Nothing was kept for this ask.</p>
+{% else %}
+<ol class="sent">
+  {% for m in messages %}
+  <li class="sent-message">
+    <h2 class="sent-role">{{ m.role }}</h2>
+    {% if !m.text.is_empty() %}<pre class="sent-text">{{ m.text }}</pre>{% endif %}
+    {% for c in m.calls %}<pre class="sent-text sent-call">{{ c }}</pre>{% endfor %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+<p><a class="quiet-button" href="{{ back }}">Back to the trip</a></p>
+{% endblock %}

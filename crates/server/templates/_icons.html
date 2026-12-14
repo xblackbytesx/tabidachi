@@ -1,0 +1,47 @@
+{#- Line icons on a 24 grid, drawn with the current color (stroke; see .icon
+    in app.css). Inline, so nothing is fetched and the CSP stays strict. -#}
+{%- macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{%- if name == "logo" -%}<path d="M5 16.5a7 7 0 0 1 14 0"/><path d="M2.5 16.5h19M6 20h12M12 6.5V4M6.3 9 4.9 7.6M17.7 9l1.4-1.4"/>
+{%- else if name == "trips" -%}<path d="M4 8.5h16v11H4z"/><path d="M9 8.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v2.5M4 13h16"/>
+{%- else if name == "people" -%}<circle cx="9" cy="8.5" r="3.25"/><path d="M3 20c.5-3.4 2.9-5.25 6-5.25S14.5 16.6 15 20"/><path d="M15.5 5.4a3.25 3.25 0 0 1 0 6.2M17.5 14.9c1.9.6 3.1 2.3 3.5 5.1"/>
+{%- else if name == "settings" -%}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
+{%- else if name == "palette" -%}<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.8-1.7h2.1a4 4 0 0 0 4-4C20.5 6.6 16.7 3.5 12 3.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>
+{%- else if name == "sign-out" -%}<path d="M14 4.5h4.5v15H14M10 8l-4 4 4 4M6 12h9.5"/>
+{%- else if name == "plus" -%}<path d="M12 5v14M5 12h14"/>
+{%- else if name == "minus" -%}<path d="M5 12h14"/>
+{%- else if name == "home" -%}<path d="M4 11.5 12 4.5l8 7"/><path d="M6.5 10v9.5h11V10M10 19.5v-5h4v5"/>
+{%- else if name == "arrow" -%}<path d="M5 12h13M13 7l5 5-5 5"/>
+{%- else if name == "pin" -%}<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.25"/>
+{%- else if name == "plane" -%}<path d="M10.5 13.5 4 12l-1 1.5 6 3 1 5h1.5l1.5-4.5 4.5-4.5c1.8-1.8 2.5-3.8 1.5-4.8s-3 .3-4.8 1.5L9.7 14.7"/><path d="m13 8-8-2.5L3.5 7l6.5 4"/>
+{%- else if name == "train" -%}<path d="M7 3.5h10a2 2 0 0 1 2 2V15a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 15V5.5a2 2 0 0 1 2-2zM5 10.5h14"/><path d="m8 17.5-2 3M16 17.5l2 3"/><circle cx="8.5" cy="14" r=".75"/><circle cx="15.5" cy="14" r=".75"/>
+{%- else if name == "bed" -%}<path d="M3 18.5V6M3 14.5h18v4M21 14.5V12a3 3 0 0 0-3-3h-7v5.5"/><circle cx="7" cy="11" r="1.75"/>
+{%- else if name == "food" -%}<path d="M6 3.5v6a2 2 0 0 0 4 0v-6M8 9.5v11M16.5 20.5v-17c-2 1-3 3.5-3 7h3"/>
+{%- else if name == "walk" -%}<circle cx="13" cy="4.5" r="1.75"/><path d="m10.5 21 2-6.5 2.5 2V21M9 11.5l2-3.5 3.5 1 1.5 3 2.5 1M11 8l-1.5 5"/>
+{%- else if name == "sparkle" -%}<path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5z"/><path d="M18.5 15.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z"/>
+{%- else if name == "lock" -%}<path d="M6 10.5h12v9.5H6z"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>
+{%- else if name == "calendar" -%}<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>
+{%- else if name == "check" -%}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- else if name == "menu" -%}<path d="M4 7h16M4 12h16M4 17h16"/>
+{%- else if name == "note" -%}<path d="M6 3.5h8.5L18 7v13.5H6z"/><path d="M14 3.5V7.5h4M9 12h6M9 15.5h4"/>
+{%- else if name == "bus" -%}<path d="M6 4h12a1.5 1.5 0 0 1 1.5 1.5V17H4.5V5.5A1.5 1.5 0 0 1 6 4zM4.5 11.5h15"/><path d="M7 17v2.5M17 17v2.5"/><circle cx="8" cy="14.3" r=".75"/><circle cx="16" cy="14.3" r=".75"/>
+{%- else if name == "ferry" -%}<path d="M3 17.5c1.5 1.3 3 1.3 4.5 0s3-1.3 4.5 0 3 1.3 4.5 0 3-1.3 4.5 0"/><path d="m4.5 15-1-4h17l-1.5 4M7 11V7.5h10V11M11 7.5V4.5h2v3"/>
+{%- else if name == "car" -%}<path d="M5 16.5h14v-4l-2-5H7l-2 5z"/><path d="M5 12.5h14M6.5 16.5v2M17.5 16.5v2"/><circle cx="8" cy="14.5" r=".6"/><circle cx="16" cy="14.5" r=".6"/>
+{%- else if name == "route" -%}<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h7.5a3 3 0 0 0 0-6h-7a3 3 0 0 1 0-6H16"/>
+{%- else if name == "up" -%}<path d="m6 14 6-6 6 6"/>
+{%- else if name == "down" -%}<path d="m6 10 6 6 6-6"/>
+{%- else if name == "trash" -%}<path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>
+{%- else if name == "close" -%}<path d="m6 6 12 12M18 6 6 18"/>
+{%- else if name == "eye" -%}<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>
+{%- else if name == "image" -%}<path d="M4 5.5h16v13H4z"/><path d="m4 15.5 4.5-4.5 4 4 2.5-2.5 5 5"/><circle cx="15.5" cy="9.5" r="1.5"/>
+{%- else if name == "print" -%}<path d="M7 8.5V4h10v4.5M7 16.5H4.5v-8h15v8H17"/><path d="M7 13.5h10V20H7z"/>
+{%- else if name == "edit" -%}<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="m13 7 4 4"/>
+{%- else if name == "download" -%}<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>
+{%- else if name == "upload" -%}<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 19.5h15"/>
+{%- else if name == "link" -%}<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>
+{%- else if name == "key" -%}<circle cx="8" cy="15.5" r="3.75"/><path d="m10.7 12.8 8.8-8.8M16.5 7l2.5 2.5M14.2 9.3l2 2"/>
+{%- else if name == "book" -%}<path d="M4.5 5.5c2.5-1 5-1 7.5.5v13c-2.5-1.5-5-1.5-7.5-.5zM19.5 5.5c-2.5-1-5-1-7.5.5v13c2.5-1.5 5-1.5 7.5-.5z"/>
+{%- else if name == "grip" -%}<circle cx="9" cy="6.5" r="1"/><circle cx="15" cy="6.5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17.5" r="1"/><circle cx="15" cy="17.5" r="1"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}

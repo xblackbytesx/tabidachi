@@ -1,0 +1,23 @@
+{#- Search results for a place field; choosing one posts it. -#}
+{% if hits.is_empty() %}
+<p class="hint">Nothing found for &ldquo;{{ q }}&rdquo;. Try the name in another spelling, or add the town.</p>
+{% else %}
+<ul class="place-hits">
+  {% for h in hits %}
+  <li>
+    <form method="post" action="/trips/{{ trip }}/places" hx-post="/trips/{{ trip }}/places" hx-target="{{ target }}" hx-swap="{{ swap }}">
+      <input type="hidden" name="owner" value="{{ owner }}">
+      <input type="hidden" name="name" value="{{ h.name }}">
+      <input type="hidden" name="area" value="{{ h.area }}">
+      <input type="hidden" name="country" value="{{ h.country }}">
+      <input type="hidden" name="lat" value="{{ h.lat }}">
+      <input type="hidden" name="lon" value="{{ h.lon }}">
+      <input type="hidden" name="osm_type" value="{{ h.osm_type }}">
+      <input type="hidden" name="osm_id" value="{{ h.osm_id }}">
+      <button type="submit" class="place-hit"><strong>{{ h.name }}</strong><span class="meta">{% if !h.area.is_empty() %}{{ h.area }}, {% endif %}{{ h.country }}</span></button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+<p class="credit">Search by Nominatim · © OpenStreetMap contributors</p>

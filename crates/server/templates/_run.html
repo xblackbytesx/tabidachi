@@ -1,0 +1,42 @@
+{%- import "_icons.html" as icons -%}
+{#- One ask and what came of it. While it runs, app.js follows
+    data-run-events and swaps in each update. Expects `r`. -#}
+<section class="run" id="run-{{ r.id }}"{% if r.live %} data-run-events="/trips/{{ r.trip }}/runs/{{ r.id }}/events" data-run-panel="{{ r.panel }}"{% endif %} aria-live="polite" aria-labelledby="run-ask-{{ r.id }}">
+  <header class="run-head">
+    <p class="run-ask" id="run-ask-{{ r.id }}">{{ r.ask }}</p>
+    <p class="meta">{{ r.agent }} · {{ r.when }} · <span class="run-status" data-status="{{ r.status }}">{{ r.status_label }}</span></p>
+  </header>
+  {% if !r.lines.is_empty() %}
+  <ul class="run-lines">
+    {% for l in r.lines %}<li class="{{ l.class }}">{{ l.text }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if !r.paragraphs.is_empty() %}
+  <div class="run-note">{% for p in r.paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
+  {% else %}{% if r.live %}<p class="hint">Waiting for the agent. A local model may take a while to load.</p>{% endif %}{% endif %}
+  {% if let Some(e) = r.error %}<p class="notice notice-error" role="alert">{{ e }}</p>{% endif %}
+  {% if let Some(q) = r.question %}
+  <div class="run-question">
+    <p><strong>{{ q.question }}</strong></p>
+    {% if let Some(c) = q.chosen %}
+    <p class="meta">You answered: {{ c }}</p>
+    {% else %}
+    <div class="button-row">
+      {% for (n, a) in q.answers %}
+      <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-target="#sheet">
+        <input type="hidden" name="choice" value="{{ n }}"><button type="submit" class="quiet-button">{{ a }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="button-row">
+    {% if r.live || r.status == "asking" %}
+    <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-target="#sheet">
+      <button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Stop</button>
+    </form>
+    {% endif %}
+    <a class="quiet-button" href="/trips/{{ r.trip }}/runs/{{ r.id }}/sent" hx-boost="false">{% call icons::icon("eye") %}{% endcall %}What it was sent</a>
+  </div>
+</section>
