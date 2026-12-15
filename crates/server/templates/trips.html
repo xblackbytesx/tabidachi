@@ -2,51 +2,15 @@
 {%- import "_icons.html" as icons -%}
 {% block title %}Trips · Tabidachi{% endblock %}
 {% block content %}
-<section class="hero" aria-labelledby="hero-title">
-  <div class="horizon" aria-hidden="true"></div>
-  <div class="hero-text">
+{% if any %}
+<header class="page-header trips-header">
+  <div>
     <p class="eyebrow">Trips</p>
     <h1 id="hero-title">{% if first_name.is_empty() %}Where to next?{% else %}Where to next, {{ first_name }}?{% endif %}</h1>
-    <p class="lede">Bring a trip you already booked, or start with nothing and plan it with an agent you choose. You decide what goes in; the result is an itinerary you can follow at a glance.</p>
   </div>
-</section>
+  <a class="primary-button" href="/?new=1" hx-get="/?new=1" hx-select="#sheet > *" hx-target="#sheet" hx-push-url="false">{% call icons::icon("plus") %}{% endcall %}New trip</a>
+</header>
 
-<section class="panel start-trip" aria-labelledby="start-title">
-  <h2 id="start-title">Start a trip</h2>
-  <form class="start-form" method="post" action="/trips">
-    <label class="field start-place">Where to?
-      <input name="place" required maxlength="200" placeholder="Kyoto" autocomplete="off">
-    </label>
-    <label class="field start-nights">Nights
-      <input name="nights" type="number" min="0" max="365" value="3" inputmode="numeric">
-    </label>
-    <label class="field start-date">From <span class="hint">optional</span>
-      <input name="start" type="date">
-    </label>
-    <button type="submit" class="primary-button">{% call icons::icon("plus") %}{% endcall %}Start</button>
-  </form>
-  <p class="hint">Add more stops, days and plans on the trip itself. Dates can wait.</p>
-  <p class="hint"><a href="/trips/import">{% call icons::icon("upload") %}{% endcall %}Import a trip</a> from Tabidachi v1 or a trip file.</p>
-</section>
-
-<section class="panel start-trip" aria-labelledby="plan-title">
-  <h2 id="plan-title">Not sure where yet? Plan it with an agent</h2>
-  <p class="hint">Say roughly what you want. The trip starts with no stops; an agent you choose suggests a route and you accept each stop or not.</p>
-  <form class="start-form" method="post" action="/trips/blank">
-    <label class="field start-place">Where, roughly
-      <input name="where" maxlength="200" placeholder="Japan, or the Alps" autocomplete="off">
-    </label>
-    <label class="field start-nights">Nights
-      <input name="nights" type="number" min="1" max="365" inputmode="numeric" placeholder="14">
-    </label>
-    <label class="field start-date">When <span class="hint">optional</span>
-      <input name="when" maxlength="200" placeholder="April">
-    </label>
-    <button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Plan it</button>
-  </form>
-</section>
-
-{% if any %}
 {% for g in groups %}
 <section class="trip-group" aria-labelledby="group-{{ loop.index }}">
   <h2 id="group-{{ loop.index }}">{{ g.title }}</h2>
@@ -66,7 +30,28 @@
   </ul>
 </section>
 {% endfor %}
+
+<div id="sheet" class="sheet-host">{% if new %}
+<div class="sheet" role="dialog" aria-labelledby="sheet-title">
+  <header class="sheet-head">
+    <h2 id="sheet-title">New trip</h2>
+    <a class="icon-button" href="/" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  {% include "_start.html" %}
+</div>
+{% endif %}</div>
 {% else %}
+<section class="hero" aria-labelledby="hero-title">
+  <div class="horizon" aria-hidden="true"></div>
+  <div class="hero-text">
+    <p class="eyebrow">Trips</p>
+    <h1 id="hero-title">{% if first_name.is_empty() %}Where to next?{% else %}Where to next, {{ first_name }}?{% endif %}</h1>
+    <p class="lede">Bring a trip you already booked, or start with nothing and plan it with an agent you choose. You decide what goes in; the result is an itinerary you can follow at a glance.</p>
+  </div>
+</section>
+
+{% include "_start.html" %}
+
 <section class="empty-state" aria-labelledby="empty-title">
   <h2 id="empty-title">No trips yet</h2>
   <p>Start one above with just a destination. Then:</p>
@@ -77,7 +62,7 @@
     </li>
     <li class="path">
       <span class="path-icon">{% call icons::icon("sparkle") %}{% endcall %}</span>
-      <span class="path-text"><strong>No plan yet?</strong> Plan it with an agent of your choice: a route from a few words, then ideas near where you stay. You keep what you like.</span>
+      <span class="path-text"><strong>No plan yet?</strong> Plan it with an agent of your choice: ideas along the way first, you mark the ones you want, then it drafts the route and days. You keep what you like.</span>
     </li>
     <li class="path">
       <span class="path-icon">{% call icons::icon("lock") %}{% endcall %}</span>

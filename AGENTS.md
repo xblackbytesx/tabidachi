@@ -30,8 +30,16 @@ nothing) built 2026-12-14, see "Milestone 5 (built)"; its exit criteria
 (the owner's local and cloud agents on a blank trip) are the owner's to
 run. 2026-12-14: the owner chose a polish pass on what exists before new
 features; confirmations and MCP moved to milestone 7, their plan kept
-unanswered. The milestone 6 (polish) plan is drafted from a review of
-every page, waiting for the owner's two choices.**
+unanswered. Milestone 6 (polish) built 2026-12-14, see "Milestone 6
+(built)"; the owner's own use on a phone and a computer is its exit.
+2026-12-15: milestone 7 (bounds, wishlist, draft) approved, every
+choice as recommended, and built the same day, see "Milestone 7
+(built)"; workspace `2.2.0-dev`; its exit (the BC trip in "Done when"
+with the owner's own agents) is the owner's. Confirmations and MCP are
+milestone 8. Milestone 7 additions (who is going, Maybe) approved and
+built the same day, see "Milestone 7 additions (built)".
+Stuck asks (see and stop them, ask again) drafted 2026-12-15, choices
+unanswered, see "Stuck asks plan".**
 
 ## Why a second version
 
@@ -350,11 +358,15 @@ stylesheet rules.
 5. **Planning from nothing**: traveler profile, trip brief, the Sketch
    view (route and nights as a proposal), ghost item changes.
 6. **Polish** (chosen 2026-12-14 by the owner: finish and smooth what
-   milestones 1 to 5 built before adding features).
-7. **Confirmations and MCP** (moved from 6 on 2026-12-14; plan drafted,
+   milestones 1 to 5 built before adding features; built 2026-12-14, see
+   "Milestone 6 (built)").
+7. **Bounds, wishlist, draft** (the owner's idea, approved and built
+   2026-12-15, see "Milestone 7 (built)"): start and end, fixed days, ideas for the
+   whole trip picked Want or Not for us, then a drafted route with days.
+8. **Confirmations and MCP** (moved from 7 on 2026-12-15; plan drafted,
    choices unanswered): paste or drop a booking confirmation; the MCP
    server for external agents.
-8. **Travel**: today view, offline friendly share view, maps polish.
+9. **Travel**: today view, offline friendly share view, maps polish.
 
 ## Settled answers (2026-12-14)
 
@@ -647,6 +659,161 @@ of the release workflow for a `ci-test` image to try on a staging
 instance, CI's `cargo deny`, the exit criteria of milestones 2-4, and the
 CHANGELOG's date.
 
+## Milestone 7 additions (built 2026-12-15)
+
+Built from the plan below, every choice as recommended, with one change
+the owner asked for when approving: Maybe is **not a taste signal**. The
+owner wants several rounds of fresh ideas to pick from, with no guessing
+at their taste, so:
+
+- Maybe tells the agent only "liked, kept for later; do not offer it
+  again" (the plan's "no more of the same sort" is dropped).
+- One rule for every round: nothing already on the board, whatever its
+  status, nor near copies of it; each round brings different things.
+- Not for us means "not this, nor close copies", not a downvote of its
+  kind. No weighting or rating anywhere. To rule a kind out, the brief's
+  "Rather not" says so in words; "More like the ones I want" asks for
+  more of a kind.
+
+Differences from the plan:
+
+- The brief's party is `adults`, `children` (ages, as before) and a new
+  `children_count`, kept only when it says more than the ages. The form
+  fields are Adults, Children (a number) and Ages; the brief sheet's old
+  "Children's ages" field is now those two. "2 adults and 2 children (9;
+  other ages not given)".
+- The Who row saves through `/trips/{id}/party`; the rest of the brief
+  stays.
+- Without an agent's group the fallback is the kind alone ("Sights",
+  "Activities"), not kind and area. Labels match without case. Headings
+  show only with more than one group.
+- The shelf is compact rows (Want, Back to the list, Not for us), folded.
+- "Put the other N in “group” on Maybe" moves them in one statement; its
+  Undo returns those put on Maybe last together (same `decided_at`).
+- Notices can carry a labeled action (`after_desk_offer`); a long one
+  wraps under the message.
+- "Maybe nearby" shows on a day under five hours of plans, for Maybe
+  ideas within 30 km of its plans or its stop (at most two, nearest
+  first), with Put on. Not on the way home.
+- Migration `0008_maybe.sql`: status `maybe`, `ideas.group_name`.
+- **Nice to see** (asked by the owner the same day, built without a plan:
+  small and clear): the brief gains `nice_to_see` beside `must_see`. The
+  agent is told must-sees are firm (plan around them, say when one cannot
+  fit) and nice-to-sees are wishes (in when they fit, fine to leave out);
+  a wishlist ask offers both as ideas when they are not on the board. A
+  line in both lists stays a must-see. Neither is checked by the draft
+  rules: free words cannot be matched to ideas reliably. Asked on the
+  start form and in the brief sheet; shown in "What you know already",
+  edited through "Must and nice to see" (the brief sheet).
+
+## Milestone 7 (built 2026-12-15)
+
+Built as planned, every choice as recommended; the plan below is kept as
+written. Where the code differs, it is listed here.
+
+- **Bounds live in the trip, not new tables.** The start is the trip's
+  `home` (as before), the end a new `trips.end_place`; the last day is
+  `brief.ends` and fixed days are `brief.fixed` (date, nights, place,
+  what; at most 8, at most 30 nights each), all journaled through
+  `SetTrip`. No `trip_fixed` table and no `start_place` column.
+- **Fixed days are added on the Wishlist**, in its "What you know
+  already" panel (Dates, Where it starts, Where it ends, Add a fixed
+  day), not on the start form. The start form asks where, starts in and
+  first day, ends in and last day, must-sees; "No dates yet?" keeps
+  nights and when.
+- **A town the search does not find** (or no place search on the
+  instance) is kept in the brief's notes ("Ends in Calgary."), since a
+  place needs coordinates.
+- **Start and end are not stops**, so no change can move them; the
+  context tells the agent the route begins near the start and ends near
+  the end, and Route shows "Ends in X" (or "Back to home").
+- **Fixed days in a draft** use handles `f1`, `f2`: `add_stop {fixed}`
+  takes the name and nights from the fixed day and adds a held stay
+  named after "what"; `add_plan {fixed}` adds a booked plan. A day of a
+  stop the draft adds is `n1.2` (second day of `n1`); those plans are
+  bound to the real day ids at accept.
+- **Draft checks** run on the whole draft applied to a copy: a fixed day
+  not kept, no start date with fixed days, or total nights other than
+  the bounds give "The draft was not saved" and one repair turn. Wanted
+  ideas neither placed nor in `left_out` get one repair too; after it
+  they are saved as left out, "the agent gave no reason". A day over
+  about nine hours refuses that one `place_idea`, not the draft. A draft
+  may hold 60 changes (other proposals 20).
+- **Not built:** a draft on a trip that already has stops is not limited
+  to adding (the ordinary refusals still protect stops with plans); the
+  wishlist without map tiles is one numbered list, wanted first, not
+  grouped by area (the areas are in the agent's context only);
+  must-sees stay in the brief, not as cards.
+- **Presets**: Wishlist "Ideas along the way", "More like the ones I
+  want", "Day trips from {first fixed place}", "Something for a rainy
+  day"; Draft "Build a draft from the ideas I want", "Build a slow draft:
+  fewer hotel changes".
+- **Also**: an idea placed by a draft is `placed`; the Wishlist head
+  counts "N on the days". A trip idea's place is searched near the
+  bounds (within 400 km). The context of a stopless trip gives its dates
+  from the brief's last day. Trips without stops open on the Wishlist.
+
+## Milestone 6 (built 2026-12-14)
+
+All twenty findings of the plan below are closed and both choices are
+built as recommended; where the code differs from the plan, the
+differences are listed here and the plan is kept as written.
+
+What changed:
+
+- **Trips page**: with trips, a short head ("Where to next?") and New
+  trip; the two start forms (`_start.html`) open in a sheet from `?new=1`,
+  which htmx fetches and selects. Without trips, the hero, the forms and
+  the empty state as before.
+- **Trip head**: Title and dates, Ask, Share, and More (Download with its
+  private-values box, Print, Delete trip). An open editor or menu in the
+  head takes its own line. Print closes the menu first. Share pages keep
+  their lone Print.
+- **Design system**: short hints ride on their label's line
+  (`.field-name`); field rows align their inputs; radios sit in their own
+  column (`.choice` is a grid, its hint under the label); stacked forms
+  stop at 44rem; an icon that starts a link in running text stays on its
+  line; panels one after another get a gap; `.toggle-chips` for many
+  short checkboxes. `/design` shows a field row, choices and toggles.
+- **Sheets and cards**: Copy on a new share link and a new API token;
+  journeys ask their departure only in the leg (a form without `start`
+  leaves the plan's start as it is); the plan sheet's Ask is an icon in
+  its head; idea cards have the day select and one Put on.
+- **Words**: day ghosts read "Name this day: Temples, slowly", "Clear
+  this day's name", "New notes for this day"; a renamed plan says
+  "renamed"; "Canceled".
+- **Route, Settings, People, agents, errors**: no bare "Home" row at the
+  end of a route without a home; Settings says when place search is off;
+  interests as toggle chips; your own People row has no role or access
+  buttons and shows the email once; a second agent with the same name
+  (any case) is refused; error pages for plain requests have the sign-in
+  card's horizon, mark and a heading per status ("Nothing here", "Not
+  open to you", "A moment, please", "Something went wrong", "That did not
+  work").
+- **Tests**: 130, with new assertions in the existing suites: the trips
+  page with trips and its New trip sheet, More in the head, the error
+  page heading, the duplicate agent name, the day ghost wording.
+- **Checked in headless Chromium** (2026-12-14) with the same walk as the
+  review (`polish_tour.py`, every page and sheet at 390 and 1440 px in
+  both themes, plus New trip and More by click): nothing wider than the
+  viewport, no console errors besides the not-found page's own 404, no
+  CSP violations. Place search and maps were off.
+
+Differences from the plan (2026-12-14, with the reason):
+
+1. **Only short hints moved onto the label's line**; sentences ("At least
+   10 characters.") stay under it, where they read better.
+2. **Error pages got a heading for every status**, not only not found:
+   the same page serves them all.
+3. **The route's last row is dropped without a home** rather than
+   renamed: "Home not set" at the top already says it.
+4. **Open menus in the trip head take their own line** (found in the
+   second walk: More ran past the hero's edge on a phone).
+5. **"Canceled" is the label only**; the stored and exported value stays
+   `cancelled`, so files and v1 imports keep working.
+6. **The wording read-through found no "item" in visible text**; it
+   changed only the day ghosts, "renamed" and "Canceled".
+
 ## Milestone 5 (built 2026-12-14)
 
 All six steps of the plan below are built; where the code differs from
@@ -840,7 +1007,7 @@ external). Rules a test enforces are listed under Milestone 1.
   with avatar and sign out), a bottom tab bar below; `#main` scrolls on
   its own.
 
-## Milestone 6 plan: polish (drafted 2026-12-14, waiting for the owner)
+## Milestone 6 plan: polish (approved 2026-12-14, both choices as recommended)
 
 **Goal.** Smooth what milestones 1 to 5 built before adding features. No
 new tables and no new dependencies. Every finding below comes from a
@@ -927,7 +1094,7 @@ milestone 5.
 New features of any size: confirmations and MCP (milestone 7), the today
 view and offline share (milestone 8), interactive maps, drag for stops.
 
-### Choices for the owner
+### Choices for the owner (answered 2026-12-14: both as recommended)
 
 1. **The trips page once you have trips**: your trips first, under a
    short head with a "New trip" button that opens both start forms (the
@@ -938,7 +1105,262 @@ view and offline share (milestone 8), interactive maps, drag for stops.
    Print and Delete trip move into a "More" menu (recommended; Delete is
    no longer one tap from Share). Or keep all six, smaller, on one line.
 
-## Milestone 7 plan: confirmations and MCP (drafted 2026-12-14 as milestone 6, deferred by the owner the same day; choices unanswered)
+## Milestone 7 plan: bounds, wishlist, draft (drafted 2026-12-15 from the owner's idea; approved 2026-12-15, every choice as recommended)
+
+**Why.** The owner, planning British Columbia with only a two-day family
+stay fixed: today an idea needs a stop first, "Put on" defaults to day 1,
+and nothing shows where ideas sit relative to each other, so a first
+itinerary means adding everything to day 1 and asking the agent to split
+it. The owner's order: first the **bounds** a traveler usually knows,
+then a **wishlist** of things to do within them, picked yes or no, and
+only then a **draft** route with days, built from the picks. This keeps
+the contract (the agent proposes, you place; phases are views): the
+draft is one proposal of ghost stops and plans, accepted all or in part.
+
+**Done when:** the owner starts a BC trip from bounds only (fly into
+Vancouver on a date, out of Calgary on a date, two nights with family in
+Kelowna on fixed dates, two must-sees), asks for ideas across the
+region, sees them on a map with photos and links, marks about fifteen as
+wanted, asks for a draft, and accepts a route with days in which the
+family nights and the start and end are where they were set, and every
+wanted idea is on a day or named as left out with a reason.
+
+Version: building starts by setting the workspace to `2.2.0-dev`.
+
+### Bounds (the brief grows)
+
+- **Starts**: a place and a date; **Ends**: a place and a date (open jaw
+  allowed). Home, when set, fills both; a date pair sets the trip dates.
+- **Fixed days** (choice 2): a date or date range, a place and what
+  ("Family", "Park tickets"); overnight or a day plan. They are held:
+  the draft must keep them, and on accept they become a stop with a held
+  stay or a plan marked booked, so later proposals cannot move them.
+- **Must-sees** stay as they are and are always on the wishlist.
+- The "Plan it with an agent" start form asks for these (choice 6); the
+  "first stop" form stays for trips already known.
+
+### Wishlist (ideas before stops)
+
+- Ideas may belong to the **trip** instead of a stop. A trip without
+  stops opens on a **Wishlist** view (tabs: Wishlist, Route, Days).
+- Each card: photo, kind, place, typical time, why, **official link**,
+  and **tickets** (choice 4): required, advised, not needed or unknown,
+  with a short note ("timed entry, books out weeks ahead").
+- Actions: **Want** / **Not for us** (and Undo). No day picking here.
+- A **map** of the cards (choice 3), numbered pins matching the list,
+  with the start, end and fixed days drawn; without tiles, the list
+  groups by area.
+- Asks: "Ideas along the way", "More like the ones I want", "Day trips
+  from the fixed days' place". The context sends the bounds and the
+  wanted and refused ideas, so it does not repeat itself.
+- **Photos**: the existing cover pipeline (Wikimedia without keys,
+  Pexels/Unsplash with), searched as "title, area" instead of the title
+  alone; no photo is fine. **Links**: https only, shown with their
+  domain, `rel="noopener noreferrer"`; the server never fetches them
+  (no new trust surface), and agents without web access are told to
+  leave the link out rather than guess.
+
+### Draft
+
+- "Build a draft" (enabled once something is wanted) sends the bounds,
+  fixed days and wanted ideas with their coordinates, plus server-made
+  **areas**: the wanted ideas grouped by distance (a simple clustering),
+  with the distances between areas, so a small local model starts from
+  geography instead of guessing it.
+- The agent answers with one proposal: route operations (stops and
+  nights) and a new `place_idea {idea, day}` operation, plus a
+  `left_out {idea, reason}` list. Core refuses a draft that moves a
+  fixed day, the start or the end, overfills a day (more than about
+  nine hours of typical time) or drops a wanted idea without a reason.
+- It shows as ghosts on Route and Days; Accept all goes through the
+  ordinary applier as `agent:<name>`. A trip that already has stops may
+  ask for a draft too; then it may only add.
+
+### Also
+
+- **"Put on" no longer defaults to day 1** (choice 5): the day of that
+  stop with the least planned time, and with a place, the day whose
+  plans are nearest.
+
+### Tables (`0007_wishlist.sql`)
+
+- `trips`: `start_place`, `end_place` (places), dates as now.
+- `trip_fixed (id, trip, first_day, nights, place, title, kind)`;
+  journaled through `SetTrip`-style operations.
+- `ideas`: `stop` nullable, `url text`, `tickets text CHECK (...)`,
+  `tickets_note text`; status `new | kept | placed | dismissed` keeps its
+  values ("Want" is `kept` on screen).
+
+### Steps
+
+1. Migration, core types (bounds, fixed days, trip ideas, tickets,
+   `place_idea`, `left_out`), validation tests.
+2. Brief sheet and start form with bounds and fixed days.
+3. Wishlist view, map, Want / Not for us, photo query, link and tickets
+   on cards; "Put on" default.
+4. Context, asks and presets for the wishlist; areas clustering.
+5. Draft proposal: operations, refusal rules, ghosts, accept.
+6. Stand-in and Hermes formats, tests, browser walk, AGENTS.md and
+   CHANGELOG.
+
+### Not in milestone 7
+
+- A to-book checklist and booking reminders (with confirmations, now
+  milestone 8). Opening hours and prices checked live. Travel times by
+  road or ferry (straight-line distances stay; the agent names the way).
+
+### Choices for the owner (answered 2026-12-15: all as recommended)
+
+1. **Order.** Recommended: this becomes milestone 7; confirmations and
+   MCP move to 8 (plan kept), travel to 9.
+2. **Fixed days.** Recommended: kept as bounds until the draft is
+   accepted, then a held stay or booked plan. Alternative: they become
+   stops right away.
+3. **Wishlist map.** Recommended: map plus numbered list. Alternative:
+   list grouped by area only.
+4. **Tickets.** Recommended: the field on cards now, filled by the
+   agent; the checklist later. Alternative: all of it later.
+5. **"Put on" default.** Recommended: least-full or nearest day, in
+   this milestone. Alternative: a separate quick fix first.
+6. **Start form.** Recommended: "Plan it with an agent" asks for the
+   bounds; the first-stop form stays. Alternative: one form for both.
+
+## Milestone 7 additions plan: who is going, Maybe (drafted 2026-12-15 from the owner's feedback; approved 2026-12-15, every choice as recommended; built the same day, see "Milestone 7 additions (built)")
+
+**Why.** The owner, on the built wishlist: (1) say who travels, "2
+adults and 2 children", ages optional; (2) "Not for us" is wrong for an
+idea they like but have enough of ("eight same-ish hikes, I chose the
+coolest one"); they want to keep those, come back to them and maybe
+swap, while still getting several options to choose from.
+
+What exists: the brief has adults and children's ages (Route, The
+brief), and the agent sees "Who: ...". There is no count without ages,
+and neither the start form nor the Wishlist panel asks. "Not for us"
+puts the idea under "turned down" and the agent is told not to offer it
+again; nothing about its sort. Wanted ideas feed "More like the ones I
+want".
+
+### Who is going
+
+- The brief gains a children count: "Children" (a number) and "Ages"
+  (optional, fewer ages than children is fine). "Who: 2 adults and 2
+  children (7 and 11)", or "... 2 children" without ages.
+- Asked on the start form and shown in "What you know already" as a
+  **Who** row with its own small editor.
+
+### Maybe
+
+- A third button on wishlist cards, **Maybe** (choice 2), between Want
+  and Not for us. Status `maybe`; the card moves to a folded **Maybe
+  (n)** shelf under the list, with Want and Not for us there at any time.
+- The agent is told the difference: turned down means "not this, nor
+  close copies"; Maybe means "liked, but enough of this sort for now: do
+  not repeat these and do not add more of the same sort".
+- **Groups** (choice 3): ideas carry a short `group` from the agent
+  ("Hikes near Banff"); without one, the server groups by kind and area.
+  The wishlist shows a group's cards together. After Want on one card in
+  a group with others undecided, the notice offers "Put the other 7
+  hikes on Maybe" (one click, Undo). Nothing moves without that click.
+- **Second chances:** the draft context lists Maybe ideas as backups; the
+  agent may put one on a day with room, marked as a backup in the
+  proposal. On Days, a day under about five hours of plans shows "Maybe
+  nearby: X" for a Maybe within 30 km, with Put on.
+
+### Choices (answered 2026-12-15: all as recommended)
+
+1. **Who: a party in the brief** (recommended), or named companions
+   (people with names, food and mobility each). Named companions belong
+   with accounts and sharing, later.
+2. **Name of the button.** Recommended **Maybe** (short, says
+   "reconsider"); alternatives "Later" (reads like a time in the trip),
+   "Set aside", "Save for later" (long on a phone).
+3. **How smart.** (a) the shelf only; (b) shelf + groups + the one-click
+   "Put the others on Maybe" (recommended); (c) (b) but moving the others
+   automatically on Want (surprising, easy to lose a favorite); (d) (b)
+   plus the backups in drafts and "Maybe nearby" on Days (recommended
+   together with (b); it is the "reconsider" moment).
+
+Tables: `ideas.group text default ''`, status check gains `maybe`
+(`0008_maybe.sql`); `brief.children_count` in the JSON. Ships in 2.2.0.
+
+## Stuck asks plan: see them, stop them, ask again (drafted 2026-12-15 from the owner's feedback; choices unanswered)
+
+**Why.** The owner, on a draft ask: it fails at once because an earlier
+request is still pending, that request never finishes, and the only way
+out is deleting its chat in Hermes by hand. They want to stop a dead
+ask and send a new one, or at least see what is going on. **No new
+timeouts**: a local agent gets all the time it needs; nothing queues.
+
+What exists (read from the code and Hermes's source, 2026-12-15):
+
+- One ask runs per trip. A second ask gets the bare line "An agent is
+  already working on this trip; wait for it or stop it." The running
+  ask, and its Stop, show only in the panel it was asked from, so a
+  stuck Wishlist ask cannot be found from the Draft button.
+- Hermes sends a keepalive every 10 s, so Tabidachi waits forever on a
+  run that is alive but stuck. That is right, but the panel cannot tell
+  "thinking" from "stuck".
+- Hermes's run id lives only in memory. When an ask ends any way but
+  Stop (Tabidachi lost the stream, the answer did not read, the server
+  restarted), Hermes is never told and its run goes on. Hermes caps
+  runs at once (`gateway.api_server.max_concurrent_runs`) and answers
+  429 past it, so the forgotten run refuses every later ask until it is
+  deleted in Hermes.
+- Hermes offers what is needed: `GET /v1/runs/{id}` (status `queued`,
+  `running`, `waiting_for_approval`, `stopping`, `completed`, `failed`,
+  `cancelled`, `interrupted`; 404 when it no longer knows the run),
+  `POST /v1/runs/{id}/stop` (a hard interrupt, no force), and events
+  that replay from `Last-Event-ID`. It has no list of runs, so
+  Tabidachi can only see the runs it started itself.
+
+The plan:
+
+1. **Hermes always hears the end.** The Hermes run id is stored on the
+   ask (migration `0009_remote_run.sql`). Every early end sends Hermes
+   Stop: Stop, an error, an answer that does not read, and asks a
+   restart left behind (settled as today, then stopped in Hermes).
+2. **Progress you can read, no deadline.** A running ask shows how long
+   it has worked and its last progress: "Working 1 h 12 min · last
+   progress 40 min ago: Hermes used web_search". Keepalives prove
+   Hermes is reachable, not that it moves. While no event comes,
+   Tabidachi asks Hermes for the run's status once a minute and shows
+   it ("Hermes: waiting for approval", "queued", "stopping"). When
+   Hermes says the run ended, or no longer knows it (it restarted), the
+   ask ends with that, instead of waiting on a stream that will never
+   finish. That is the stuck state Hermes will not recover from, read
+   from Hermes, not guessed from a clock.
+3. **The refusal shows the ask in the way.** Instead of the bare line,
+   the panel shows the running ask (what was asked, from which panel,
+   how long, last progress) with **Stop it** and **Stop it and send
+   mine** (stops it, then sends the new words; nothing queues).
+4. **Hermes says it is full.** On a 429 the panel says Hermes is at its
+   limit of runs at once and lists Tabidachi's own asks Hermes still
+   runs (their status read from Hermes), each with Stop. Runs started
+   elsewhere cannot be seen; the panel says so.
+5. **Stop is honest.** After Stop, the ask shows Hermes's status of its
+   run. When Hermes still says `stopping` or `running`, the panel says
+   Hermes has not let go yet (it may be inside a model call), with
+   "Check again"; restarting Hermes ends it. No force exists in Hermes.
+
+Choices for the owner:
+
+1. **After a Tabidachi restart, pick up the Hermes run again**
+   (recommended: the ask follows the same run again from Hermes's
+   replay, so a restart throws away no work) or stop it in Hermes.
+2. **When the stream drops but Hermes still runs the job, reconnect**
+   (recommended, with the same replay) or end the ask and stop it.
+3. **"Stop it and send mine" on the refusal** (recommended) or Stop only.
+
+Model endpoints (OpenAI compatible) gain 2 and 3 as well; their Stop
+already closes the connection, which is their stop.
+
+Done when: a stand-in Hermes that hangs forever, forgets a run, and
+refuses with 429 gives, in `desk_pg`: the progress line and Hermes's
+status, the refusal with the ask in the way, "Stop it and send mine"
+starting the new ask, Hermes told to stop on every early end and after
+a restart, and the 429 list; checked in headless Chromium.
+
+## Milestone 8 plan: confirmations and MCP (drafted 2026-12-14 as milestone 6, deferred by the owner the same day; renumbered 8 on 2026-12-15; choices unanswered)
 
 **Goal.** Two ways in that finish the contract's "Bring your own agent".
 First, paste or drop a booking confirmation on a trip and get its flights

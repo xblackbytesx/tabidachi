@@ -1,0 +1,78 @@
+{%- import "_icons.html" as icons -%}
+{#- The two ways to start a trip: on the trips page while there are none,
+    in the New trip sheet once there are. -#}
+<section class="panel start-trip" aria-labelledby="start-title">
+  <h2 id="start-title">Start a trip</h2>
+  <form class="start-form" method="post" action="/trips">
+    <label class="field start-place">Where to?
+      <input name="place" required maxlength="200" placeholder="Kyoto" autocomplete="off">
+    </label>
+    <label class="field start-nights">Nights
+      <input name="nights" type="number" min="0" max="365" value="3" inputmode="numeric">
+    </label>
+    <label class="field start-date"><span class="field-name">From <span class="hint">optional</span></span>
+      <input name="start" type="date">
+    </label>
+    <button type="submit" class="primary-button">{% call icons::icon("plus") %}{% endcall %}Start</button>
+  </form>
+  <p class="hint">Add more stops, days and plans on the trip itself. Dates can wait.</p>
+  <p class="hint"><a href="/trips/import">{% call icons::icon("upload") %}{% endcall %}Import a trip</a> from Tabidachi v1 or a trip file.</p>
+</section>
+
+<section class="panel start-trip" aria-labelledby="plan-title">
+  <h2 id="plan-title">Know only the outline? Plan it with an agent</h2>
+  <p class="hint">Start from what you know. An agent suggests things to do along the way; you mark the ones you want, then it drafts the route and days from them.</p>
+  <form class="stacked-form plan-form" method="post" action="/trips/blank">
+    <label class="field">Where, roughly
+      <input name="where" maxlength="200" placeholder="British Columbia, or the Alps" autocomplete="off">
+    </label>
+    <div class="field-row">
+      <label class="field"><span class="field-name">Starts in <span class="hint">optional</span></span>
+        <input name="starts_in" maxlength="200" placeholder="Vancouver" autocomplete="off">
+      </label>
+      <label class="field"><span class="field-name">First day <span class="hint">optional</span></span>
+        <input name="start_date" type="date">
+      </label>
+    </div>
+    <div class="field-row">
+      <label class="field"><span class="field-name">Ends in <span class="hint">if elsewhere</span></span>
+        <input name="ends_in" maxlength="200" placeholder="Calgary" autocomplete="off">
+      </label>
+      <label class="field"><span class="field-name">Last day <span class="hint">optional</span></span>
+        <input name="end_date" type="date">
+      </label>
+    </div>
+    <div class="field-row">
+            <label class="field">Adults
+              <input name="adults" type="number" min="0" max="20" value="" inputmode="numeric">
+            </label>
+            <label class="field">Children
+              <input name="children" type="number" min="0" max="20" value="" inputmode="numeric">
+            </label>
+            <label class="field"><span class="field-name">Ages <span class="hint">optional</span></span>
+              <input name="ages" value="" maxlength="60" placeholder="7, 11" inputmode="numeric">
+            </label>
+          </div>
+    <div class="field-row">
+      <label class="field"><span class="field-name">Must see <span class="hint">one per line</span></span>
+        <textarea name="must_see" rows="2" maxlength="2000" placeholder="Whale watching"></textarea>
+      </label>
+      <label class="field"><span class="field-name">Nice to see <span class="hint">in when they fit</span></span>
+        <textarea name="nice_to_see" rows="2" maxlength="2000" placeholder="Hot springs&#10;A glacier walk"></textarea>
+      </label>
+    </div>
+    <details class="edit plan-more">
+      <summary class="quiet-button">No dates yet?</summary>
+      <div class="field-row">
+        <label class="field">About how many nights
+          <input name="nights" type="number" min="1" max="365" inputmode="numeric" placeholder="14">
+        </label>
+        <label class="field">When, roughly
+          <input name="when" maxlength="200" placeholder="July">
+        </label>
+      </div>
+    </details>
+    <p class="hint">Fixed days, like a family visit or tickets for a set day, go on the trip's Wishlist.</p>
+    <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Plan it</button></div>
+  </form>
+</section>

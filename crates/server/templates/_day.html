@@ -14,7 +14,7 @@
       <summary class="icon-button" aria-label="Name and notes for day {{ d.number }}" title="Name and notes">{% call icons::icon("edit") %}{% endcall %}</summary>
       <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/days/{{ d.id }}" hx-post="/trips/{{ t.id }}/days/{{ d.id }}" hx-target="#itinerary" hx-swap="outerHTML">
         <input type="hidden" name="v" value="{{ d.version }}">
-        <label class="field">Name <span class="hint">optional, such as Arrival or Nara day trip</span>
+        <label class="field"><span class="field-name">Name <span class="hint">optional, such as Arrival or Nara day trip</span></span>
           <input name="label" value="{{ d.label }}" maxlength="80">
         </label>
         <label class="field">Notes
@@ -60,7 +60,7 @@
       <span class="item-time">{{ g.time }}</span>
       <span class="item-kind">{% call icons::icon("sparkle") %}{% endcall %}</span>
       <div class="item-body">
-        <p class="item-title"><span class="ghost-what">{% if g.kind == "add" %}Add{% else if g.kind == "edit" %}Change{% else if g.kind == "move" %}Move{% else if g.kind == "remove" %}Remove{% else %}Change{% endif %}</span> {{ g.title }}</p>
+        <p class="item-title"><span class="ghost-what">{{ g.what }}</span>{% if g.kind == "day" && g.what == "Name this day" %}: {% else %} {% endif %}{{ g.title }}</p>
         {% if !g.detail.is_empty() %}<p class="meta">{{ g.detail }}</p>{% endif %}
         {% if let Some(p) = g.problem %}<p class="meta ghost-problem">No longer possible: {{ p }}</p>{% endif %}
         <div class="ghost-actions">
@@ -75,6 +75,21 @@
     </li>
     {% endfor %}
   </ol>
+  {% endif %}
+  {% if t.editable && !d.maybe_nearby.is_empty() %}
+  <div class="maybe-nearby">
+    <p class="meta">Room for more. From your Maybe shelf, close by:</p>
+    <ul>
+      {% for m in d.maybe_nearby %}
+      <li>
+        <span>{{ m.title }} <span class="meta">{{ m.distance }}</span></span>
+        <form method="post" action="/trips/{{ t.id }}/ideas/{{ m.idea }}/place" hx-post="/trips/{{ t.id }}/ideas/{{ m.idea }}/place" hx-target="#itinerary" hx-swap="outerHTML">
+          <input type="hidden" name="day" value="{{ d.id }}"><button type="submit" class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Put on</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
   {% endif %}
   {% if let Some(m) = d.map %}
   <figure class="map day-map">

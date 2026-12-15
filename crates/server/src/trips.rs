@@ -301,13 +301,15 @@ fn t(v: Option<Time>) -> Option<jiff_sqlx::Time> {
 async fn write(conn: &mut PgConnection, trip: &Trip, d: &ops::Changes) -> Result<(), sqlx::Error> {
     if d.trip {
         sqlx::query(
-            "UPDATE trips SET title = $2, start_date = $3, brief = $4, home = $5, version = version + 1 WHERE id = $1",
+            "UPDATE trips SET title = $2, start_date = $3, brief = $4, home = $5, end_place = $6, \
+             version = version + 1 WHERE id = $1",
         )
         .bind(trip.id)
         .bind(&trip.title)
         .bind(trip.start_date.map(|d| d.to_sqlx()))
         .bind(sqlx::types::Json(&trip.brief))
         .bind(trip.home)
+        .bind(trip.end_place)
         .execute(&mut *conn)
         .await?;
     }
@@ -598,7 +600,7 @@ fn time(v: Option<jiff_sqlx::Time>) -> Option<Time> {
 /// The whole trip, removed stops and plans included (for Undo). None
 /// when it does not exist; callers check the owner first.
 pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<Trip>, sqlx::Error> {
-    let Some(row) = sqlx::query("SELECT title, start_date, brief, home FROM trips WHERE id = $1")
+    let Some(row) = sqlx::query("SELECT title, start_date, brief, home, end_place FROM trips WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
@@ -614,6 +616,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<Trip>, sql
         // A stored brief the core no longer reads becomes empty, not an error.
         brief: serde_json::from_value(brief).unwrap_or_default(),
         home: row.try_get("home")?,
+        end_place: row.try_get("end_place")?,
         ..Trip::default()
     };
     for r in sqlx::query(
@@ -739,6 +742,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<Trip>, sql
 pub fn for_sharing(mut t: Trip) -> Trip {
     t.brief = Default::default();
     t.home = None;
+    t.end_place = None;
     t
 }
 
@@ -772,8 +776,8 @@ pub struct Summary {
 pub async fn list(pool: &PgPool, owner: Uuid) -> Result<Vec<Summary>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT t.id, t.title, t.start_date, f.cover, f.accent, \
-         COALESCE(SUM(s.nights) FILTER (WHERE s.deleted_at IS NULL), 0) AS nights, \
-         COALESCE(array_agg(s.name ORDER BY s.sort) FILTER (WHERE s.deleted_at IS NULL), '{}') AS stops \
+         COALESCE(SUM(s.nights) FILTER (WHERE s.id IS NOT NULL AND s.deleted_at IS NULL), 0) AS nights, \
+         COALESCE(array_agg(s.name ORDER BY s.sort) FILTER (WHERE s.id IS NOT NULL AND s.deleted_at IS NULL), '{}') AS stops \
          FROM trips t LEFT JOIN stops s ON s.trip = t.id \
          LEFT JOIN LATERAL (SELECT st.cover, i.accent FROM stops st JOIN images i ON i.id = st.cover \
            WHERE st.trip = t.id AND st.deleted_at IS NULL ORDER BY st.sort LIMIT 1) f ON true \

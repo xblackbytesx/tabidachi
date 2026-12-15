@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Redirect, Response};
@@ -27,6 +27,13 @@ struct TripsPage {
     first_name: String,
     groups: Vec<Group>,
     any: bool,
+    /// The New trip sheet is open (`?new=1`; htmx fetches the same page).
+    new: bool,
+}
+
+#[derive(Deserialize)]
+pub struct TripsQuery {
+    new: Option<u8>,
 }
 
 struct Group {
@@ -47,7 +54,7 @@ struct Card {
 
 /// Your trips: coming up (soonest first), dates open, then past (latest
 /// first), with a form to start one.
-pub async fn trips(State(st): State<AppState>, user: WebUser) -> Page {
+pub async fn trips(State(st): State<AppState>, user: WebUser, Query(q): Query<TripsQuery>) -> Page {
     let a = &user.account;
     let first_name =
         if a.name.is_empty() { String::new() } else { a.name.split_whitespace().next().unwrap_or("").into() };
@@ -104,7 +111,7 @@ pub async fn trips(State(st): State<AppState>, user: WebUser) -> Page {
         .filter(|g| !g.1.is_empty())
         .map(|(title, cards)| Group { title, cards })
         .collect();
-    html(TripsPage { nav: Some(Nav::new(a, "trips")), first_name, groups, any })
+    html(TripsPage { nav: Some(Nav::new(a, "trips")), first_name, groups, any, new: q.new == Some(1) })
 }
 
 #[derive(Template)]

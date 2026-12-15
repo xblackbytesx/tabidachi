@@ -74,7 +74,12 @@
 
   // <button data-print>: the print stylesheet does the rest.
   document.addEventListener("click", function (e) {
-    if (e.target.closest("[data-print]")) window.print();
+    var b = e.target.closest("[data-print]");
+    if (!b) return;
+    // Close the More menu it sits in, so the menu is not left open after.
+    var menu = b.closest("details[open]");
+    if (menu) menu.open = false;
+    window.print();
   });
 
   // Paper is light: print in the light theme whatever the screen uses, by

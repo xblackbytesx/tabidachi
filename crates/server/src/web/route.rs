@@ -87,6 +87,8 @@ pub struct RouteView {
     pub brief: Vec<String>,
     /// Home's town, or empty.
     pub home: String,
+    /// Where the trip ends when not at home (milestone 7), or empty.
+    pub end: String,
     pub home_field: Option<PlaceField>,
     /// "about 9,300 km from home" to the first stop, and back.
     pub home_legs: (String, String),
@@ -165,17 +167,20 @@ pub fn build(x: &Inputs, stops: &[StopView], accent: [u8; 3]) -> RouteView {
             marks: Vec::new(),
         });
     }
-    if let Some((lat, lon)) = home_at
+    let end = t.end_place.and_then(|e| x.places.get(&e));
+    let end_at = end.map(|p| (p.lat, p.lon)).or(home_at);
+    if let Some((lat, lon)) = end_at
         && pins.len() > 1
     {
         pins.push(maps::Pin { lat, lon, mark: maps::Mark::Home });
     }
-    let home_legs = match (home_at, stops.is_empty()) {
-        (Some(h), false) => {
+    let back = if end.is_some() { "to the end" } else { "back" };
+    let home_legs = match (home_at, end_at, stops.is_empty()) {
+        (h, e, false) => {
             let first = rows.iter().find_map(|r| anchor(t, &places, r.id));
             (
-                first.map(|f| format!("{} to {}", km_text(km(h, f)), rows[0].name)).unwrap_or_default(),
-                last_at.map(|l| format!("{} back", km_text(km(l, h)))).unwrap_or_default(),
+                h.zip(first).map(|(h, f)| format!("{} to {}", km_text(km(h, f)), rows[0].name)).unwrap_or_default(),
+                e.zip(last_at).map(|(e, l)| format!("{} {back}", km_text(km(l, e)))).unwrap_or_default(),
             )
         }
         _ => Default::default(),
@@ -204,6 +209,7 @@ pub fn build(x: &Inputs, stops: &[StopView], accent: [u8; 3]) -> RouteView {
         fit,
         brief: t.brief.lines(),
         home: home.map(|p| if p.area.trim().is_empty() { p.name.clone() } else { p.area.clone() }).unwrap_or_default(),
+        end: end.map(|p| if p.area.trim().is_empty() { p.name.clone() } else { p.area.clone() }).unwrap_or_default(),
         home_field: x.surface.editable.then(|| PlaceField {
             trip: t.id,
             owner: "trip".into(),

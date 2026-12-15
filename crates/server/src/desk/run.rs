@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tabidachi_core::agent::context::{self, Context, Input};
 use tabidachi_core::agent::prompt::{self, Facts, Tools};
-use tabidachi_core::agent::proposal::{self, Answer, Change, Choice, IdeaDraft, PlaceHint};
+use tabidachi_core::agent::proposal::{self, Answer, Change, Choice, IdeaDraft, LeftOut, PlaceHint};
 use tabidachi_core::agent::tripwire::Tripwire;
 use tabidachi_core::agent::{Focus, IdeaBrief, IdeaKind, PlaceBrief, Private};
 use tabidachi_core::ops::Env;
@@ -166,7 +166,7 @@ pub async fn start(
 
 fn focus_exists(trip: &Trip, focus: Focus) -> bool {
     match focus {
-        Focus::Trip | Focus::Route => true,
+        Focus::Trip | Focus::Route | Focus::Wishlist | Focus::Draft => true,
         Focus::Stop(s) => trip.stop(s).is_some_and(|s| !s.deleted),
         Focus::Day(d) => trip.ordered_days().iter().any(|x| x.id == d),
         Focus::Item(i) => trip.item(i).is_some_and(|i| !i.deleted),
@@ -346,6 +346,9 @@ async fn scene(job: &Job) -> Result<Scene, String> {
         })
         .collect();
     let ideas = idea_briefs(&st.pool, job.trip).await.map_err(db)?;
+    let mut places = places;
+    let idea_places: Vec<Uuid> = ideas.iter().filter_map(|i| i.place).filter(|p| !places.contains_key(p)).collect();
+    places.extend(places_by_id(&st.pool, &idea_places).await.map_err(db)?);
     let traveler = agents::traveler::load(&st.pool, job.user).await.map_err(db)?;
     let ctx = context::build(&Input {
         trip: &trip,
@@ -361,7 +364,9 @@ async fn scene(job: &Job) -> Result<Scene, String> {
 }
 
 pub async fn places_of(pool: &PgPool, trip: &Trip) -> Result<HashMap<Uuid, PlaceBrief>, sqlx::Error> {
-    let mut ids: Vec<Uuid> = Vec::new();
+    // The start, the end and the fixed days are places too (milestone 7).
+    let mut ids: Vec<Uuid> = trip.home.into_iter().chain(trip.end_place).collect();
+    ids.extend(trip.brief.fixed.iter().filter_map(|f| f.place));
     for s in &trip.stops {
         ids.extend(s.place);
         ids.extend(s.stay.as_ref().and_then(|x| x.place));
@@ -369,9 +374,16 @@ pub async fn places_of(pool: &PgPool, trip: &Trip) -> Result<HashMap<Uuid, Place
     for i in &trip.items {
         ids.extend(i.place);
     }
+    places_by_id(pool, &ids).await
+}
+
+pub async fn places_by_id(pool: &PgPool, ids: &[Uuid]) -> Result<HashMap<Uuid, PlaceBrief>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let rows: Vec<(Uuid, String, String, f64, f64)> =
         sqlx::query_as("SELECT id, name, area, lat, lon FROM places WHERE id = ANY($1)")
-            .bind(&ids)
+            .bind(ids)
             .fetch_all(pool)
             .await?;
     Ok(rows
@@ -381,15 +393,25 @@ pub async fn places_of(pool: &PgPool, trip: &Trip) -> Result<HashMap<Uuid, Place
 }
 
 pub async fn idea_briefs(pool: &PgPool, trip: Uuid) -> Result<Vec<IdeaBrief>, sqlx::Error> {
-    let rows: Vec<(Uuid, Uuid, String, String, String)> =
-        sqlx::query_as("SELECT id, stop, title, kind, status FROM ideas WHERE trip = $1 ORDER BY created_at, id")
-            .bind(trip)
-            .fetch_all(pool)
-            .await?;
+    type Row = (Uuid, Option<Uuid>, String, String, String, Option<i16>, Option<Uuid>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, stop, title, kind, status, minutes, place FROM ideas WHERE trip = $1 ORDER BY created_at, id",
+    )
+    .bind(trip)
+    .fetch_all(pool)
+    .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, stop, title, kind, status)| {
-            Some(IdeaBrief { id, stop, title, kind: IdeaKind::parse(&kind)?, status })
+        .filter_map(|(id, stop, title, kind, status, minutes, place)| {
+            Some(IdeaBrief {
+                id,
+                stop,
+                title,
+                kind: IdeaKind::parse(&kind)?,
+                status,
+                minutes: minutes.filter(|m| *m > 0).map(|m| m as u16),
+                place,
+            })
         })
         .collect())
 }
@@ -720,7 +742,14 @@ async fn call_tool(
                     Err(e) => unread.push((n, format!("does not read: {e}"))),
                 }
             }
-            take_changes(job, live, scene, tally, &summary, list, unread).await
+            let left_out: Vec<LeftOut> = args
+                .get("left_out")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|x| serde_json::from_value(strip_nulls(x)).ok())
+                .collect();
+            take_changes(job, live, scene, tally, &summary, list, unread, &left_out).await
         }
         "ask_choice" => {
             if tally.question.is_some() {
@@ -799,6 +828,62 @@ async fn place_for(
         }
     };
     remember_place(&st.pool, user, &name, &area, &country, lat, lon, &osm_type, osm_id).await.ok()
+}
+
+/// Every point the trip is known to touch: the start, the end, the fixed
+/// days and the stops.
+fn bounds_at(scene: &Scene) -> Vec<(f64, f64)> {
+    let t = &scene.trip;
+    let at = |p: Option<Uuid>| p.and_then(|p| scene.places.get(&p)).and_then(|p| Some((p.lat?, p.lon?)));
+    let mut v: Vec<(f64, f64)> = [t.home, t.end_place].into_iter().filter_map(at).collect();
+    v.extend(t.brief.fixed.iter().filter_map(|f| at(f.place)));
+    v.extend(t.route().iter().filter_map(|s| anchor(t, &scene.places, s.id)));
+    v
+}
+
+/// Farthest an idea for the whole trip may be from the trip's points.
+const TRIP_IDEA_KM: f64 = 400.0;
+
+/// A place for an idea for the whole trip: the match nearest the trip's
+/// bounds, within `TRIP_IDEA_KM` of one when there are any; the name with
+/// the brief's "where" when the name alone finds nothing near.
+async fn trip_place_for(st: &AppState, user: Uuid, scene: &Scene, hint: &PlaceHint) -> Option<Uuid> {
+    let PlaceHint::Name { name } = hint else {
+        return place_for(st, user, scene, hint, None).await;
+    };
+    let geo = st.geo.as_ref()?;
+    let bounds = bounds_at(scene);
+    let gap =
+        |h: &crate::geo::Hit| bounds.iter().map(|p| tools::distance(*p, (h.lat, h.lon))).fold(f64::INFINITY, f64::min);
+    let mut queries = vec![name.clone()];
+    let region = scene.trip.brief.place.trim();
+    if !region.is_empty() && !name.to_lowercase().contains(&region.to_lowercase()) {
+        queries.push(format!("{name}, {region}"));
+    }
+    for q in queries {
+        let Ok(hits) = geo.search(&q, None).await else { continue };
+        let best = if bounds.is_empty() {
+            hits.into_iter().next()
+        } else {
+            hits.into_iter().filter(|h| gap(h) <= TRIP_IDEA_KM * 1000.0).min_by(|a, b| gap(a).total_cmp(&gap(b)))
+        };
+        if let Some(hit) = best {
+            return remember_place(
+                &st.pool,
+                user,
+                &hit.name,
+                &hit.area,
+                &hit.country,
+                hit.lat,
+                hit.lon,
+                &hit.osm_type,
+                hit.osm_id,
+            )
+            .await
+            .ok();
+        }
+    }
+    None
 }
 
 /// A new stop's place: a town looked up by name, the match nearest the
@@ -929,10 +1014,17 @@ async fn take_ideas(
     bad.sort_by_key(|(n, _)| *n);
     let mut added = 0;
     for (n, idea) in good.iter().enumerate() {
-        let near = anchor(&scene.trip, &scene.places, idea.stop);
-        let place = match &idea.place {
-            Some(h) => place_for(&job.st, job.user, scene, h, near).await,
-            None => None,
+        let place = match (&idea.place, idea.stop) {
+            (Some(h), Some(stop)) => {
+                place_for(&job.st, job.user, scene, h, anchor(&scene.trip, &scene.places, stop)).await
+            }
+            // An idea for the whole trip: near the trip's bounds, by its
+            // place's name, else its title (milestone 7).
+            (h, None) => {
+                let hint = h.clone().unwrap_or(PlaceHint::Name { name: idea.title.clone() });
+                trip_place_for(&job.st, job.user, scene, &hint).await
+            }
+            (None, Some(_)) => None,
         };
         let r = super::ideas::insert(&job.st, job.trip, job.run, idea, place).await;
         match r {
@@ -955,6 +1047,7 @@ async fn take_ideas(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn take_changes(
     job: &Job,
     live: &watch::Sender<Live>,
@@ -963,6 +1056,7 @@ async fn take_changes(
     summary: &str,
     list: Vec<(usize, Change)>,
     mut bad: Vec<(usize, String)>,
+    left_out: &[LeftOut],
 ) -> String {
     // The tripwire on what would be written to the trip. A new stop it
     // stops keeps its place in the list as a nameless stand-in (refused
@@ -975,7 +1069,10 @@ async fn take_changes(
                 bad.push((n, format!("holds a private value ({})", cl.label().to_lowercase())));
                 if let Change::AddStop { nights, .. } = c {
                     stood_in.push(n);
-                    checked.push((n, Change::AddStop { name: String::new(), nights, after: None, place: None }));
+                    checked.push((
+                        n,
+                        Change::AddStop { name: String::new(), nights, after: None, place: None, fixed: None },
+                    ));
                 }
             }
             None => checked.push((n, c)),
@@ -984,13 +1081,7 @@ async fn take_changes(
     let near = scene.ctx.stop.and_then(|s| anchor(&scene.trip, &scene.places, s));
     // Every point the route already has, for telling a new stop's name
     // apart from its namesakes elsewhere in the world.
-    let route_at: Vec<(f64, f64)> = scene
-        .trip
-        .route()
-        .iter()
-        .filter_map(|s| anchor(&scene.trip, &scene.places, s.id))
-        .chain(scene.trip.home.and_then(|h| scene.places.get(&h)).and_then(|p| Some((p.lat?, p.lon?))))
-        .collect();
+    let route_at: Vec<(f64, f64)> = bounds_at(scene);
     let mut places: HashMap<PlaceHint, Option<Uuid>> = HashMap::new();
     for (_, c) in &checked {
         if let Some(h) = c.place()
@@ -1021,10 +1112,72 @@ async fn take_changes(
     bad.sort_by_key(|(n, _)| *n);
     let mut planned = planned;
     stop_zones(&job.st.pool, &mut planned).await;
+    // A draft (milestone 7) keeps the fixed days and the trip's length, and
+    // says what happened to every wanted idea; otherwise it is not saved.
+    let mut skipped: Vec<(String, String)> = Vec::new();
+    if scene.ctx.draft && !planned.is_empty() {
+        let handles = &scene.ctx.handles;
+        let idea_of = |h: &str| handles.get(h, tabidachi_core::agent::handles::Node::Idea);
+        let wanted: Vec<Uuid> = tabidachi_core::agent::draft::wanted(&scene.ctx.ideas).iter().map(|i| i.id).collect();
+        let out_ids: Vec<Uuid> =
+            left_out.iter().filter(|l| !l.reason.trim().is_empty()).filter_map(|l| idea_of(&l.idea)).collect();
+        let placed: Vec<Uuid> = planned.iter().filter_map(|p| p.idea).collect();
+        let mut work = scene.trip.clone();
+        let mut new_id = Uuid::new_v4;
+        let zone_ok = |z: &str| clock::zone(z).is_some();
+        let mut env = Env { new_id: &mut new_id, zone_ok: &zone_ok };
+        for p in &planned {
+            if let Ok(ops) = p.bound(&work) {
+                let _ = tabidachi_core::ops::apply_all(&mut work, &ops, &mut env);
+            }
+        }
+        let problems = tabidachi_core::agent::draft::problems(&work, &scene.places, &wanted, &placed, &out_ids);
+        let title_of =
+            |id: Uuid| scene.ctx.ideas.iter().find(|i| i.id == id).map(|i| i.title.clone()).unwrap_or_default();
+        let name_of = |id: Uuid| handles.of(id).unwrap_or("?").to_string();
+        let repair = tally.change_calls < 2;
+        if !problems.hard.is_empty() || (repair && !problems.missing.is_empty()) {
+            let mut why = problems.hard.clone();
+            if !problems.missing.is_empty() {
+                let names: Vec<String> = problems.missing.iter().map(|i| name_of(*i)).collect();
+                why.push(format!("Wanted ideas neither placed nor left out with a reason: {}.", names.join(", ")));
+            }
+            let mut out = format!("The draft was not saved: {}", why.join(" "));
+            if repair {
+                out.push_str(" Send the whole draft again in one propose_changes call, corrected.");
+            } else {
+                line(live, Line::Result("the draft did not keep the trip's fixed days or dates".into()));
+            }
+            return out;
+        }
+        for l in left_out {
+            if let Some(id) = idea_of(&l.idea).filter(|id| wanted.contains(id) && !placed.contains(id)) {
+                let reason: String = l.reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                skipped.push((title_of(id), reason.chars().take(proposal::MAX_REASON).collect()));
+            }
+        }
+        for id in &problems.missing {
+            skipped.push((title_of(*id), "Not placed; the agent gave no reason.".into()));
+        }
+    }
     let n = planned.len();
+    // Models sometimes send the same changes twice (again after the
+    // result, or on a second ask): one bar per set of changes. New stops
+    // get new ids each time, so the changes are compared as the traveler
+    // reads them.
+    if n > 0 {
+        let texts: Vec<&str> = planned.iter().map(|p| p.text.as_str()).collect();
+        let pending = super::ideas::pending(&job.st.pool, job.trip).await.unwrap_or_default();
+        if pending.iter().any(|p| p.changes.iter().map(|c| c.text.as_str()).eq(texts.iter().copied())) {
+            line(live, Line::Result("Already proposed".into()));
+            return "These changes are already proposed to the traveler; do not send them again.".into();
+        }
+    }
     if n > 0 {
         let summary = if summary.is_empty() { job.words.clone() } else { summary.to_string() };
-        if let Err(e) = super::ideas::insert_proposal(&job.st, job.trip, job.run, &summary, &planned, &bad).await {
+        if let Err(e) =
+            super::ideas::insert_proposal(&job.st, job.trip, job.run, &summary, &planned, &bad, &skipped).await
+        {
             tracing::error!(error = %e, "proposal insert");
             return "Error: the changes could not be saved.".into();
         }
@@ -1114,8 +1267,8 @@ async fn hermes_loop(
         if !answer.changes.is_empty() {
             tally.change_calls += 1;
             let list = answer.changes.iter().cloned().enumerate().collect();
-            let r = take_changes(job, live, scene, tally, &answer.summary, list, Vec::new()).await;
-            if r.contains("Refused") {
+            let r = take_changes(job, live, scene, tally, &answer.summary, list, Vec::new(), &answer.left_out).await;
+            if r.contains("Refused") || r.contains("not saved") {
                 reasons.push(r);
             }
         }
@@ -1132,10 +1285,17 @@ async fn hermes_loop(
             return Ok(());
         }
         repaired = true;
-        input = format!(
-            "Some of that could not be used: {} Send a tabidachi block with only the corrected items.",
-            reasons.join(" ")
-        );
+        input = if scene.ctx.draft {
+            format!(
+                "Some of that could not be used: {} Send the whole draft again in one tabidachi block, corrected.",
+                reasons.join(" ")
+            )
+        } else {
+            format!(
+                "Some of that could not be used: {} Send a tabidachi block with only the corrected items.",
+                reasons.join(" ")
+            )
+        };
     }
 }
 
@@ -1166,12 +1326,28 @@ pub async fn accept(
             no.push((n, format!("accept \"{what}\" first")));
             continue;
         }
-        let batch = crate::trips::Batch { ops: p.ops.clone(), ..Default::default() };
+        // Days of a stop this proposal added are bound to the trip as it is.
+        let ops = if p.day_refs.is_empty() {
+            p.ops.clone()
+        } else {
+            let now = crate::trips::owned(&st.pool, user, trip).await?.ok_or(ChangeError::NotFound)?;
+            match p.bound(&now) {
+                Ok(ops) => ops,
+                Err(r) => {
+                    no.push((n, r));
+                    continue;
+                }
+            }
+        };
+        let batch = crate::trips::Batch { ops: ops.clone(), ..Default::default() };
         match crate::trips::change(&st.pool, &st.secrets, user, trip, &actor, batch).await {
             Ok(_) => {
                 ok.push(n);
                 if let Some(tabidachi_core::ops::Op::AddStop { id, name, .. }) = p.ops.first() {
                     crate::web::trip::auto_cover(st, user, trip, *id, name.trim());
+                }
+                if let (Some(idea), Some(tabidachi_core::ops::Op::AddItem { id: item, .. })) = (p.idea, ops.first()) {
+                    super::ideas::mark_placed(&st.pool, trip, idea, *item).await?;
                 }
             }
             Err(ChangeError::Refused(r)) => no.push((n, r)),

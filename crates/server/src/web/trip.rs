@@ -207,7 +207,9 @@ pub struct BriefSheet {
     when: String,
     adults: String,
     children: String,
+    ages: String,
     must_see: String,
+    nice_to_see: String,
     avoid: String,
     notes: String,
 }
@@ -223,8 +225,13 @@ fn brief_sheet(l: &Loaded) -> BriefSheet {
         nights_max: num(b.nights_max),
         when: b.when.clone(),
         adults: b.adults.map(|n| n.to_string()).unwrap_or_default(),
-        children: b.children.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "),
+        children: match b.children_count_total() {
+            0 => String::new(),
+            n => n.to_string(),
+        },
+        ages: b.children.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "),
         must_see: b.must_see.join("\n"),
+        nice_to_see: b.nice_to_see.join("\n"),
         avoid: b.avoid.join("\n"),
         notes: b.notes.clone(),
     }
@@ -409,6 +416,8 @@ struct After {
     /// A notice for #flash; `undo` adds an Undo button posting there.
     notice: Option<String>,
     undo: Option<String>,
+    /// The button's words when it is not an Undo ("Put the other 7 ...").
+    undo_label: Option<String>,
     /// Re-render the head too (title, dates).
     head: bool,
     /// The sheet: Some(None) closes it, Some(Some) shows this one.
@@ -434,7 +443,13 @@ fn offer_in(notes_of: String, text: &str) -> Option<Offer> {
 async fn answer(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, a: After) -> Page {
     if !is_htmx(headers) {
         let back = headers.get("referer").and_then(|v| v.to_str().ok()).unwrap_or("");
-        let tab = if back.contains("view=route") { "?view=route" } else { "" };
+        let tab = if back.contains("view=route") {
+            "?view=route"
+        } else if back.contains("view=wishlist") {
+            "?view=wishlist"
+        } else {
+            ""
+        };
         let to =
             format!("/trips/{id}{tab}{}", if a.anchor.is_empty() { String::new() } else { format!("#{}", a.anchor) });
         return Ok(Redirect::to(&to).into_response());
@@ -451,9 +466,10 @@ async fn answer(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, a: Af
         out.push_str(&format!("<div id=\"sheet\" hx-swap-oob=\"innerHTML\">{inner}</div>"));
     }
     if let Some(msg) = a.notice {
+        let label = a.undo_label.unwrap_or_else(|| "Undo".into());
         let undo = a
             .undo
-            .map(|u| format!(" <button type=\"button\" class=\"quiet-button\" hx-post=\"{}\" hx-target=\"#itinerary\" hx-swap=\"outerHTML\">Undo</button>", escape(&u)))
+            .map(|u| format!(" <button type=\"button\" class=\"quiet-button\" hx-post=\"{}\" hx-target=\"#itinerary\" hx-swap=\"outerHTML\">{}</button>", escape(&u), escape(&label)))
             .unwrap_or_default();
         out.push_str(&format!(
             "<div id=\"flash\" hx-swap-oob=\"innerHTML\"><p class=\"notice notice-ok\" role=\"status\">{}{undo}</p></div>",
@@ -489,6 +505,23 @@ pub(super) async fn after_desk(
     anchor: String,
 ) -> Page {
     answer(st, headers, owner, id, After { notice: Some(notice), undo, anchor, ..After::default() }).await
+}
+
+/// Like `after_desk`, with a button that offers a next step instead of Undo.
+pub(super) async fn after_desk_offer(
+    st: &AppState,
+    headers: &HeaderMap,
+    owner: Uuid,
+    id: Uuid,
+    notice: String,
+    action: Option<(String, String)>,
+    anchor: String,
+) -> Page {
+    let (undo, undo_label) = match action {
+        Some((url, label)) => (Some(url), Some(label)),
+        None => (None, None),
+    };
+    answer(st, headers, owner, id, After { notice: Some(notice), undo, undo_label, anchor, ..After::default() }).await
 }
 
 async fn apply(st: &AppState, owner: Uuid, id: Uuid, batch: Batch) -> Result<Trip, Error> {
@@ -553,14 +586,17 @@ fn tab_of(headers: &HeaderMap, trip: &Trip) -> &'static str {
     match header("tabidachi-tab") {
         "route" => return "route",
         "days" => return "days",
+        "wishlist" => return "wishlist",
         _ => {}
     }
     if url.contains("view=route") {
         "route"
+    } else if url.contains("view=wishlist") {
+        "wishlist"
     } else if url.contains("view=days") || !trip.route().is_empty() {
         "days"
     } else {
-        "route"
+        "wishlist"
     }
 }
 
@@ -582,6 +618,7 @@ pub async fn page(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid
     match q.view.as_deref() {
         Some("route") => t.tab = "route",
         Some("days") => t.tab = "days",
+        Some("wishlist") => t.tab = "wishlist",
         _ => {}
     }
     html(TripPage {
@@ -657,8 +694,13 @@ pub async fn save_head(
     Path(id): Path<Uuid>,
     Form(f): Form<HeadForm>,
 ) -> Page {
-    let op =
-        Op::SetTrip { title: Some(f.title.clone()), start_date: Some(date_field(&f.start)?), brief: None, home: None };
+    let op = Op::SetTrip {
+        title: Some(f.title.clone()),
+        start_date: Some(date_field(&f.start)?),
+        brief: None,
+        home: None,
+        end_place: None,
+    };
     apply(&st, user.account.id, id, with_version(Batch::op(op), id, &f.v)).await?;
     answer(&st, &headers, user.account.id, id, After { head: true, ..After::default() }).await
 }
@@ -685,15 +727,49 @@ pub struct BriefForm {
     when: String,
     #[serde(default)]
     adults: String,
+    /// How many children; `ages` lists those known.
     #[serde(default)]
     children: String,
     #[serde(default)]
+    ages: String,
+    #[serde(default)]
     must_see: String,
+    #[serde(default)]
+    nice_to_see: String,
     #[serde(default)]
     avoid: String,
     #[serde(default)]
     notes: String,
+    /// The start form's bounds (milestone 7): places in words, dates.
+    #[serde(default)]
+    starts_in: String,
+    #[serde(default)]
+    start_date: String,
+    #[serde(default)]
+    ends_in: String,
+    #[serde(default)]
+    end_date: String,
     v: Option<String>,
+}
+
+/// Who is going, from three fields: adults, how many children, and the
+/// ages known ("7, 11"; fewer ages than children is fine).
+/// Adults, the children's ages, and how many children.
+type Party = (Option<u8>, Vec<u8>, Option<u8>);
+
+fn party(adults: &str, children: &str, ages: &str) -> Result<Party, Error> {
+    let count = |s: &str, what: &str| -> Result<Option<u8>, Error> {
+        match s.trim() {
+            "" => Ok(None),
+            n => n.parse().map(Some).map_err(|_| Error::bad(format!("{what} is a whole number."))),
+        }
+    };
+    let ages = ages
+        .split([',', ' ', ';'])
+        .filter(|a| !a.trim().is_empty())
+        .map(|a| a.trim().parse::<u8>().map_err(|_| Error::bad("Children's ages are whole numbers, like 7, 11.")))
+        .collect::<Result<Vec<u8>, Error>>()?;
+    Ok((count(adults, "Adults")?, ages, count(children, "Children")?))
 }
 
 impl BriefForm {
@@ -705,22 +781,21 @@ impl BriefForm {
             }
         }
         let lines = |s: &str| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        let children = self
-            .children
-            .split([',', ' ', ';'])
-            .filter(|a| !a.trim().is_empty())
-            .map(|a| a.trim().parse::<u8>().map_err(|_| Error::bad("Children's ages are whole numbers, like 7, 11.")))
-            .collect::<Result<Vec<u8>, Error>>()?;
+        let (adults, children, children_count) = party(&self.adults, &self.children, &self.ages)?;
         Ok(tabidachi_core::brief::Brief {
             place: self.place.clone(),
             nights: num(&self.nights, "Nights")?,
             nights_max: num(&self.nights_max, "Up to")?,
             when: self.when.clone(),
-            adults: num(&self.adults, "Adults")?,
+            adults,
             children,
+            children_count,
             must_see: lines(&self.must_see),
+            nice_to_see: lines(&self.nice_to_see),
             avoid: lines(&self.avoid),
             notes: self.notes.clone(),
+            ends: date_field(&self.end_date)?,
+            fixed: Vec::new(),
         }
         .cleaned())
     }
@@ -733,7 +808,17 @@ pub async fn save_brief(
     Path(id): Path<Uuid>,
     Form(f): Form<BriefForm>,
 ) -> Page {
-    let op = Op::SetTrip { title: None, start_date: None, brief: Some(f.brief()?), home: None };
+    // The brief sheet does not hold the end date or the fixed days: they
+    // stay as the Wishlist's bounds set them.
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let mut brief = f.brief()?;
+    brief.ends = trip.brief.ends;
+    brief.fixed = trip.brief.fixed.clone();
+    if let Some(n) = brief.nights_from(trip.start_date) {
+        brief.nights = Some(n);
+        brief.nights_max = None;
+    }
+    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: None, end_place: None };
     apply(&st, user.account.id, id, with_version(Batch::op(op), id, &f.v)).await?;
     let a = After { notice: Some("Saved the brief.".into()), sheet: Some(None), ..After::default() };
     answer(&st, &headers, user.account.id, id, a).await
@@ -746,17 +831,215 @@ pub async fn create_blank(
     headers: HeaderMap,
     Form(f): Form<BriefForm>,
 ) -> Page {
-    let brief = f.brief()?;
+    let mut brief = f.brief()?;
+    let start = date_field(&f.start_date)?;
+    if let (Some(a), Some(b)) = (start, brief.ends)
+        && b <= a
+    {
+        return Err(Error::bad("The trip ends before it starts; check the dates."));
+    }
+    if let Some(n) = brief.nights_from(start) {
+        brief.nights = Some(n);
+        brief.nights_max = None;
+    }
     let title = if brief.place.trim().is_empty() { "A new trip".to_string() } else { brief.place.trim().to_string() };
-    let home: Option<Uuid> =
-        sqlx::query_scalar("SELECT home FROM users WHERE id = $1").bind(user.account.id).fetch_one(&st.pool).await?;
-    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: Some(home) };
-    let id = trips::create(&st.pool, &st.secrets, user.account.id, &title, None, op).await?;
-    let to = format!("/trips/{id}?view=route");
+    let me = user.account.id;
+    let home: Option<Uuid> = match f.starts_in.trim() {
+        "" => sqlx::query_scalar("SELECT home FROM users WHERE id = $1").bind(me).fetch_one(&st.pool).await?,
+        words => look_up(&st, me, words).await,
+    };
+    let end = match f.ends_in.trim() {
+        "" => None,
+        words => look_up(&st, me, words).await.filter(|e| Some(*e) != home),
+    };
+    // A town the search did not find (or no search on this instance) is
+    // kept in the brief's notes, so neither the traveler nor the agent
+    // loses it; "Where it starts" can still set the place later.
+    let mut lost = Vec::new();
+    if home.is_none() && !f.starts_in.trim().is_empty() {
+        lost.push(format!("Starts in {}.", f.starts_in.trim()));
+    }
+    if end.is_none() && !f.ends_in.trim().is_empty() && f.ends_in.trim() != f.starts_in.trim() {
+        lost.push(format!("Ends in {}.", f.ends_in.trim()));
+    }
+    if !lost.is_empty() {
+        let words: String = lost.join(" ").chars().take(400).collect();
+        brief.notes = if brief.notes.trim().is_empty() { words } else { format!("{words} {}", brief.notes.trim()) };
+    }
+    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: Some(home), end_place: Some(end) };
+    let id = trips::create(&st.pool, &st.secrets, me, &title, start, op).await?;
+    let to = format!("/trips/{id}?view=wishlist");
     if is_htmx(&headers) {
         return Ok(([("hx-location", to.as_str())], "").into_response());
     }
     Ok(Redirect::to(&to).into_response())
+}
+
+/// A place for words typed in a form: the first match, stored once per
+/// person; None when place search is off or nothing matches.
+async fn look_up(st: &AppState, owner: Uuid, words: &str) -> Option<Uuid> {
+    let geo = st.geo.as_ref()?;
+    let q: String = words.chars().take(200).collect();
+    let hit = geo.search(&q, None).await.ok()?.into_iter().next()?;
+    crate::desk::run::remember_place(
+        &st.pool,
+        owner,
+        &hit.name,
+        &hit.area,
+        &hit.country,
+        hit.lat,
+        hit.lon,
+        &hit.osm_type,
+        hit.osm_id,
+    )
+    .await
+    .ok()
+}
+
+// ---------------------------------------------------------------- bounds
+
+#[derive(Deserialize)]
+pub struct DatesForm {
+    #[serde(default)]
+    start: String,
+    #[serde(default)]
+    end: String,
+}
+
+/// The trip's first and last day, from the Wishlist's bounds: the start
+/// date is the trip's own, the end goes in the brief, and "how long"
+/// follows from the two (milestone 7).
+pub async fn save_dates(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<DatesForm>,
+) -> Page {
+    let owner = user.account.id;
+    let trip = trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let start = date_field(&f.start)?;
+    let end = date_field(&f.end)?;
+    if let (Some(a), Some(b)) = (start, end)
+        && b <= a
+    {
+        return Err(Error::bad("The trip ends before it starts; check the dates."));
+    }
+    let mut brief = trip.brief.clone();
+    brief.ends = end;
+    if let Some(n) = brief.nights_from(start) {
+        brief.nights = Some(n);
+        brief.nights_max = None;
+    }
+    let op = Op::SetTrip { title: None, start_date: Some(start), brief: Some(brief), home: None, end_place: None };
+    apply(&st, owner, id, Batch::op(op)).await?;
+    let a = After { notice: Some("Saved the dates.".into()), head: true, ..After::default() };
+    answer(&st, &headers, owner, id, a).await
+}
+
+#[derive(Deserialize)]
+pub struct PartyForm {
+    #[serde(default)]
+    adults: String,
+    #[serde(default)]
+    children: String,
+    #[serde(default)]
+    ages: String,
+}
+
+/// Who is going, from the Wishlist's panel; the rest of the brief stays.
+pub async fn save_party(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<PartyForm>,
+) -> Page {
+    let owner = user.account.id;
+    let trip = trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let (adults, children, children_count) = party(&f.adults, &f.children, &f.ages)?;
+    let brief = tabidachi_core::brief::Brief { adults, children, children_count, ..trip.brief.clone() }.cleaned();
+    let notice = match brief.party() {
+        w if w.is_empty() => "Cleared who is going.".to_string(),
+        w => format!("Saved: {w}."),
+    };
+    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: None, end_place: None };
+    apply(&st, owner, id, Batch::op(op)).await?;
+    let a = After { notice: Some(notice), ..After::default() };
+    answer(&st, &headers, owner, id, a).await
+}
+
+#[derive(Deserialize)]
+pub struct FixedForm {
+    date: String,
+    #[serde(default)]
+    nights: String,
+    #[serde(default, rename = "where")]
+    place: String,
+    #[serde(default)]
+    what: String,
+}
+
+/// A fixed day: a family visit, park tickets (milestone 7). Its place is
+/// looked up from the words when place search is on.
+pub async fn add_fixed(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<FixedForm>,
+) -> Page {
+    use tabidachi_core::brief::{Fixed, MAX_FIXED, MAX_FIXED_NIGHTS};
+    let owner = user.account.id;
+    let trip = trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let date = date_field(&f.date)?.ok_or_else(|| Error::bad("Which day? Pick a date."))?;
+    let nights: u16 = match f.nights.trim() {
+        "" => 0,
+        n => n.parse().map_err(|_| Error::bad("Nights is a whole number."))?,
+    };
+    if nights > MAX_FIXED_NIGHTS {
+        return Err(Error::bad(format!("A fixed stay has at most {MAX_FIXED_NIGHTS} nights.")));
+    }
+    if f.place.trim().is_empty() {
+        return Err(Error::bad("Where is it? Name the town or place."));
+    }
+    if trip.brief.fixed.len() >= MAX_FIXED {
+        return Err(Error::bad(format!("A trip keeps at most {MAX_FIXED} fixed days.")));
+    }
+    if let Some(a) = trip.start_date
+        && date < a
+    {
+        return Err(Error::bad("That day is before the trip starts."));
+    }
+    let mut brief = trip.brief.clone();
+    brief.fixed.push(Fixed {
+        date,
+        nights,
+        place_name: f.place.clone(),
+        place: look_up(&st, owner, f.place.trim()).await,
+        what: f.what.clone(),
+    });
+    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: None, end_place: None };
+    apply(&st, owner, id, Batch::op(op)).await?;
+    answer(&st, &headers, owner, id, After { notice: Some("Added the fixed day.".into()), ..After::default() }).await
+}
+
+pub async fn remove_fixed(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, n)): Path<(Uuid, usize)>,
+) -> Page {
+    let owner = user.account.id;
+    let trip = trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let mut brief = trip.brief.clone();
+    if n >= brief.fixed.len() {
+        return Err(Error::NotFound);
+    }
+    brief.fixed.remove(n);
+    let op = Op::SetTrip { title: None, start_date: None, brief: Some(brief), home: None, end_place: None };
+    apply(&st, owner, id, Batch::op(op)).await?;
+    answer(&st, &headers, owner, id, After { notice: Some("Removed the fixed day.".into()), ..After::default() }).await
 }
 
 // ---------------------------------------------------------------- stops
@@ -1145,7 +1428,9 @@ pub async fn save_item(
         id: iid,
         kind: Some(kind),
         title: Some(field(&form, "title").to_string()),
-        start: Some(time_field(field(&form, "start"))?),
+        // A journey's sheet has no start of its own (its first leg's
+        // departure sets it), so a missing field leaves it as it is.
+        start: form.get("start").map(|v| time_field(v)).transpose()?,
         end: Some(time_field(field(&form, "end"))?),
         notes: Some(field(&form, "notes").to_string()),
         url: Some(field(&form, "url").to_string()),
@@ -1447,7 +1732,7 @@ pub async fn search_places(
     Query(q): Query<SearchQuery>,
 ) -> Page {
     let geo = st.geo.clone().ok_or_else(|| Error::bad("Place search is turned off on this server."))?;
-    let who = field_owner(&q.owner)?;
+    let who = if q.owner == "end" { Owner::Trip } else { field_owner(&q.owner)? };
     let l = load(&st, user.account.id, id).await?;
     let stop = match who {
         Owner::Stop(s) => l.trip.stop(s),
@@ -1501,7 +1786,8 @@ pub async fn choose_place(
     Form(f): Form<ChooseForm>,
 ) -> Page {
     let owner = user.account.id;
-    let who = field_owner(&f.owner)?;
+    let end = f.owner == "end";
+    let who = if end { Owner::Trip } else { field_owner(&f.owner)? };
     let name = f.name.trim();
     if name.is_empty()
         || name.chars().count() > 200
@@ -1545,7 +1831,17 @@ pub async fn choose_place(
             pid
         }
     };
+    if end {
+        return set_end(&st, &headers, owner, id, Some(pid)).await;
+    }
     set_place(&st, &headers, owner, id, who, Some(pid)).await
+}
+
+/// Where the trip ends, when not where it starts (milestone 7).
+async fn set_end(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, place: Option<Uuid>) -> Page {
+    let op = Op::SetTrip { title: None, start_date: None, brief: None, home: None, end_place: Some(place) };
+    apply(st, owner, id, Batch::op(op)).await?;
+    answer(st, headers, owner, id, After::default()).await
 }
 
 #[derive(Deserialize)]
@@ -1560,6 +1856,9 @@ pub async fn clear_place(
     Path(id): Path<Uuid>,
     Form(f): Form<ClearForm>,
 ) -> Page {
+    if f.owner == "end" {
+        return set_end(&st, &headers, user.account.id, id, None).await;
+    }
     let who = field_owner(&f.owner)?;
     set_place(&st, &headers, user.account.id, id, who, None).await
 }
@@ -1569,7 +1868,7 @@ async fn set_place(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, wh
         Owner::Item(i) => Op::SetItem(ItemPatch { id: i, place: Some(place), ..ItemPatch::default() }),
         Owner::Stop(s) => Op::SetStop { id: s, name: None, place: Some(place), nights: None, tz: None },
         // The trip's home (milestone 5), from the Route tab.
-        Owner::Trip => Op::SetTrip { title: None, start_date: None, brief: None, home: Some(place) },
+        Owner::Trip => Op::SetTrip { title: None, start_date: None, brief: None, home: Some(place), end_place: None },
     };
     apply(st, owner, id, Batch::op(op)).await?;
     match who {
@@ -1809,6 +2108,7 @@ pub(super) fn map_spec(t: &TripView, what: &str, oid: Uuid) -> Option<crate::map
             .and_then(|d| d.map.as_ref()),
         "stop" => t.stops.iter().find(|s| s.id == oid).and_then(|s| s.map.as_ref()),
         "route" if oid == t.id => t.route.map.as_ref(),
+        "wishlist" if oid == t.id => t.wishlist.map.as_ref(),
         _ => None,
     };
     found.map(|m| m.spec.clone())

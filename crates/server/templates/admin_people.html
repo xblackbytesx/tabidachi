@@ -15,21 +15,22 @@
       <span class="avatar" aria-hidden="true">{{ p.initial }}</span>
       <div class="row-main">
         <span class="row-title">{{ p.name }}{% if p.me %} <span class="badge">you</span>{% endif %}{% if p.admin %} <span class="badge badge-accent">admin</span>{% endif %}{% if p.disabled %} <span class="badge badge-warn">disabled</span>{% endif %}</span>
-        <span class="meta">{{ p.email }} · since <time>{{ p.since }}</time></span>
+        <span class="meta">{% if p.name != p.email %}{{ p.email }} · {% endif %}since <time>{{ p.since }}</time></span>
       </div>
+      {#- Your own role and access change from another admin's account. -#}
+      {% if !p.me %}
       <div class="row-actions">
         <form method="post" action="/admin/people/{{ p.id }}/role">
           {% if p.admin %}<input type="hidden" name="role" value="user"><button type="submit" class="compact quiet-button">Make traveler</button>
           {% else %}<input type="hidden" name="role" value="admin"><button type="submit" class="compact quiet-button">Make admin</button>{% endif %}
         </form>
-        {% if !p.me %}
           {% if p.disabled %}
           <form method="post" action="/admin/people/{{ p.id }}/enable"><button type="submit" class="compact quiet-button">Enable</button></form>
           {% else %}
           <form method="post" action="/admin/people/{{ p.id }}/disable" data-confirm="Disable {{ p.name }}? They are signed out at once."><button type="submit" class="compact danger-button">Disable</button></form>
           {% endif %}
-        {% endif %}
       </div>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>

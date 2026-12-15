@@ -17,6 +17,7 @@ mod settings;
 mod share;
 pub(crate) mod trip;
 pub mod tripview;
+pub mod wishlist;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::LazyLock;
@@ -83,6 +84,9 @@ pub fn routes() -> Router<AppState> {
         .route("/trips/{id}/ideas/{idea}/place", post(desk::put_on))
         .route("/trips/{id}/ideas/{idea}/keep", post(desk::keep))
         .route("/trips/{id}/ideas/{idea}/dismiss", post(desk::dismiss))
+        .route("/trips/{id}/ideas/{idea}/maybe", post(desk::maybe))
+        .route("/trips/{id}/ideas/{idea}/others-maybe", post(desk::others_maybe))
+        .route("/trips/{id}/ideas/{idea}/others-back", post(desk::others_back))
         .route("/trips/{id}/ideas/{idea}/restore", post(desk::restore))
         .route("/trips/{id}/proposals/{pid}/accept", post(desk::accept))
         .route("/trips/{id}/proposals/{pid}/dismiss", post(desk::dismiss_proposal))
@@ -93,6 +97,10 @@ pub fn routes() -> Router<AppState> {
         .route("/trips/{id}/stops/{sid}/move", post(trip::move_stop))
         .route("/trips/{id}/stops/{sid}/nights", post(trip::set_nights))
         .route("/trips/{id}/brief", get(trip::brief_page).post(trip::save_brief))
+        .route("/trips/{id}/dates", post(trip::save_dates))
+        .route("/trips/{id}/party", post(trip::save_party))
+        .route("/trips/{id}/fixed", post(trip::add_fixed))
+        .route("/trips/{id}/fixed/{n}/remove", post(trip::remove_fixed))
         .route("/trips/blank", post(trip::create_blank))
         .route("/trips/{id}/stops/{sid}/remove", post(trip::remove_stop))
         .route("/trips/{id}/stops/{sid}/restore", post(trip::restore_stop))
@@ -203,11 +211,24 @@ async fn error_page(resp: Response) -> Response {
     let status = resp.status();
     let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap_or_default();
     let notice = String::from_utf8_lossy(&bytes);
+    let title = match status {
+        StatusCode::NOT_FOUND => "Nothing here",
+        StatusCode::FORBIDDEN => "Not open to you",
+        StatusCode::TOO_MANY_REQUESTS => "A moment, please",
+        s if s.is_server_error() => "Something went wrong",
+        _ => "That did not work",
+    };
+    // The sign-in card's look: the horizon, the mark, a heading, the notice.
     let page = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
-         content=\"width=device-width, initial-scale=1\"><title>Tabidachi</title><link rel=\"stylesheet\" \
-         href=\"/static/app.css\"></head><body><main class=\"bare-page\"><section class=\"sign-in\">{notice}\
-         <p>Use your browser's back button, or <a href=\"/\">go to your trips</a>.</p></section></main></body></html>"
+         content=\"width=device-width, initial-scale=1\"><title>{title} · Tabidachi</title><link rel=\"stylesheet\" \
+         href=\"/static/app.css\"></head><body><main class=\"bare-page\"><section class=\"sign-in\" \
+         aria-labelledby=\"error-title\"><div class=\"horizon\" aria-hidden=\"true\"></div>\
+         <header class=\"sign-in-head\"><a class=\"brand-mark\" href=\"/\"><svg class=\"icon\" viewBox=\"0 0 24 24\" \
+         aria-hidden=\"true\" focusable=\"false\"><path d=\"M5 16.5a7 7 0 0 1 14 0\"/><path d=\"M2.5 16.5h19M6 20h12M12 \
+         6.5V4M6.3 9 4.9 7.6M17.7 9l1.4-1.4\"/></svg><span>Tabidachi</span></a><h1 id=\"error-title\">{title}</h1>\
+         </header>{notice}<p>Use your browser's back button, or <a href=\"/\">go to your trips</a>.</p></section></main>\
+         </body></html>"
     );
     (status, axum::response::Html(page)).into_response()
 }

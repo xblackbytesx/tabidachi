@@ -41,7 +41,21 @@
     <p class="notice notice-error">A refused action, with the reason.</p>
     <p class="sample-badges"><span class="badge">plain</span> <span class="badge badge-accent">admin</span> <span class="badge badge-warn">disabled</span> <span class="chip">{% call icons::icon("check") %}{% endcall %}booked</span> <span class="chip chip-private">{% call icons::icon("lock") %}{% endcall %}private</span> <span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}idea</span></p>
     <form class="stacked-form" action="/design" method="get">
-      <label class="field">A field <span class="hint">with a hint</span><input type="text" name="sample" placeholder="Placeholder"></label>
+      <div class="field-row">
+        <label class="field">A field <input type="text" name="sample" placeholder="Placeholder"></label>
+        <label class="field"><span class="field-name">Beside it <span class="hint">optional</span></span><input type="text" name="beside"></label>
+      </div>
+      <fieldset class="choice-list">
+        <legend>Choices</legend>
+        <label class="choice"><input type="radio" name="pick" value="a" checked> A short one</label>
+        <label class="choice"><input type="radio" name="pick" value="b"> A longer choice whose words wrap beside the radio on a phone <span class="hint">and a hint under it</span></label>
+      </fieldset>
+      <fieldset class="toggle-chips">
+        <legend>Toggles</legend>
+        <label class="toggle"><input type="checkbox" name="t" value="a" checked>Food markets</label>
+        <label class="toggle"><input type="checkbox" name="t" value="b">Gardens</label>
+        <label class="toggle"><input type="checkbox" name="t" value="c">Day trips</label>
+      </fieldset>
     </form>
   </div>
 </section>

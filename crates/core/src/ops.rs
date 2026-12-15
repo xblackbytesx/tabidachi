@@ -38,6 +38,8 @@ pub enum Op {
         brief: Option<crate::brief::Brief>,
         #[serde(default, deserialize_with = "some", skip_serializing_if = "Option::is_none")]
         home: Option<Option<Id>>,
+        #[serde(default, deserialize_with = "some", skip_serializing_if = "Option::is_none")]
+        end_place: Option<Option<Id>>,
     },
     AddStop {
         id: Id,
@@ -262,7 +264,7 @@ pub fn apply_all(trip: &mut Trip, ops: &[Op], env: &mut Env) -> Result<(), Refus
 
 fn apply_inner(trip: &mut Trip, op: &Op, env: &mut Env) -> Result<(), Refused> {
     match op {
-        Op::SetTrip { title, start_date, brief, home } => {
+        Op::SetTrip { title, start_date, brief, home, end_place } => {
             if let Some(t) = title {
                 trip.title = text("trip's title", t, MAX_TITLE, true)?;
             }
@@ -274,6 +276,9 @@ fn apply_inner(trip: &mut Trip, op: &Op, env: &mut Env) -> Result<(), Refused> {
             }
             if let Some(h) = home {
                 trip.home = *h;
+            }
+            if let Some(e) = end_place {
+                trip.end_place = *e;
             }
         }
         Op::AddStop { id, name, place, nights, tz, after } => {
@@ -697,7 +702,8 @@ pub fn diff(before: &Trip, after: &Trip) -> Changes {
         trip: before.title != after.title
             || before.start_date != after.start_date
             || before.brief != after.brief
-            || before.home != after.home,
+            || before.home != after.home
+            || before.end_place != after.end_place,
         stops,
         gone_stops,
         days,

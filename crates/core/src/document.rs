@@ -39,6 +39,9 @@ pub struct Document {
     /// Where the route starts and ends: one of `places`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_place: Option<Id>,
+    /// Where the route ends, when not at home (milestone 7): one of `places`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_place: Option<Id>,
     #[serde(default)]
     pub places: Vec<DocPlace>,
     #[serde(default)]
@@ -214,6 +217,7 @@ impl Document {
             home: days.iter().find(|d| d.stop.is_none()).map(|d| doc_day(t, d)),
             brief: t.brief.clone(),
             home_place: t.home,
+            end_place: t.end_place,
             places: x.places.into_iter().filter(|p| live_places.contains(&p.id)).collect(),
             phrasebooks: x.phrasebooks,
             private_included: x.private.is_some(),
@@ -241,6 +245,7 @@ impl Document {
             start_date: Some(self.start_date),
             brief: None,
             home: None,
+            end_place: None,
         })?;
 
         let mut place_ids: HashMap<Id, Id> = HashMap::new();
@@ -266,12 +271,17 @@ impl Document {
             });
         }
         let map_place = |p: Option<Id>| p.and_then(|p| place_ids.get(&p).copied());
-        if !self.brief.is_empty() || self.home_place.is_some() {
+        if !self.brief.is_empty() || self.home_place.is_some() || self.end_place.is_some() {
+            let mut brief = self.brief.clone();
+            for f in &mut brief.fixed {
+                f.place = map_place(f.place);
+            }
             b.op(Op::SetTrip {
                 title: None,
                 start_date: None,
-                brief: Some(self.brief.clone()),
+                brief: Some(brief),
                 home: Some(map_place(self.home_place)),
+                end_place: Some(map_place(self.end_place)),
             })?;
         }
         let map_legs = |legs: &[Leg]| -> Vec<Leg> {
@@ -435,7 +445,8 @@ impl Document {
 
 /// Places the live trip points at.
 pub fn places_used(t: &Trip) -> Vec<Id> {
-    let mut v: Vec<Id> = t.home.into_iter().collect();
+    let mut v: Vec<Id> = t.home.into_iter().chain(t.end_place).collect();
+    v.extend(t.brief.fixed.iter().filter_map(|f| f.place));
     for s in t.route() {
         v.extend(s.place);
         v.extend(s.stay.as_ref().and_then(|st| st.place));
@@ -505,6 +516,7 @@ mod tests {
             start_date: Some(Some("2027-04-01".parse().unwrap())),
             brief: None,
             home: None,
+            end_place: None,
         })
         .unwrap();
         b.op(Op::AddStop {

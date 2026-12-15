@@ -96,7 +96,7 @@ fn profiles() -> Vec<Vec<Class>> {
 }
 
 fn focuses(t: &Trip) -> Vec<Focus> {
-    let mut v = vec![Focus::Trip, Focus::Route];
+    let mut v = vec![Focus::Trip, Focus::Route, Focus::Wishlist, Focus::Draft];
     v.extend(t.route().iter().map(|s| Focus::Stop(s.id)));
     v.extend(t.ordered_days().iter().map(|d| Focus::Day(d.id)));
     v.extend(t.items.iter().filter(|i| !i.deleted).map(|i| Focus::Item(i.id)));
@@ -111,10 +111,12 @@ fn no_id_and_no_excluded_value_in_any_context() {
         let f = fixture(name);
         let ideas = vec![IdeaBrief {
             id: Id::from_u128(0x5f3a_9c41_7d2e_4b8a_9e61_eeee_0000_0001),
-            stop: f.trip.route()[0].id,
+            stop: Some(f.trip.route()[0].id),
             title: "Nishiki market".into(),
             kind: IdeaKind::Food,
             status: "kept".into(),
+            minutes: None,
+            place: None,
         }];
         for classes in profiles() {
             for focus in focuses(&f.trip) {
@@ -331,7 +333,7 @@ fn ideas_find_their_stop() {
     .unwrap();
     let (good, bad) = proposal::ideas(&ctx, &drafts);
     assert_eq!(good.len(), 1);
-    assert_eq!(good[0].stop, s2);
+    assert_eq!(good[0].stop, Some(s2));
     assert_eq!(good[0].place, Some(PlaceHint::Osm { osm_type: "way".into(), osm_id: 5 }));
     assert_eq!(bad.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [1, 2]);
 }
@@ -383,7 +385,11 @@ fn route_changes_use_new_stops_and_keep_what_is_booked() {
         classes: &[],
     });
     assert!(ctx.text.contains("The ask is about: the route"), "{}", ctx.text);
-    assert!(ctx.text.contains("Home: Utrecht; the route starts and ends there."));
+    assert!(
+        ctx.text.contains("Home: Utrecht; the route starts there on Thu 2027-04-01 and ends there on Tue 2027-04-06."),
+        "{}",
+        ctx.text
+    );
     assert!(ctx.text.contains("km from home"), "{}", ctx.text);
     assert!(ctx.text.contains("km from s1"), "{}", ctx.text);
     assert!(ctx.text.contains("The brief:\n- Where: Kansai\n- How long: about 5 nights"), "{}", ctx.text);
@@ -482,4 +488,283 @@ fn a_blank_trip_gets_a_route() {
     let names: Vec<&str> = t.route().iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Tokyo", "Kanazawa", "Kyoto"]);
     assert_eq!(t.ordered_days().len(), 4 + 2 + 4 + 1, "days follow the new stops, and the way home");
+}
+
+/// A BC trip from bounds only (milestone 7): five nights from 1 July,
+/// ending elsewhere, two family nights in Kelowna fixed on 3 and 4 July.
+fn bounded() -> (Trip, HashMap<Id, PlaceBrief>, Vec<IdeaBrief>) {
+    let p = |n: u128| Id::from_u128(0x7000 + n);
+    let mut places = HashMap::new();
+    let mut put = |id: Id, name: &str, area: &str, lat: f64, lon: f64| {
+        places.insert(id, PlaceBrief { name: name.into(), area: area.into(), lat: Some(lat), lon: Some(lon) });
+    };
+    put(p(1), "Vancouver International Airport", "Richmond", 49.19, -123.18);
+    put(p(2), "Calgary International Airport", "Calgary", 51.13, -114.01);
+    put(p(3), "Kelowna", "Kelowna", 49.89, -119.49);
+    put(p(4), "Stanley Park", "Vancouver", 49.30, -123.14);
+    put(p(5), "Granville Island", "Vancouver", 49.27, -123.13);
+    put(p(6), "Lake Louise", "Banff", 51.42, -116.18);
+    let start = jiff::civil::date(2027, 7, 1);
+    let trip = Trip {
+        id: Id::from_u128(77),
+        title: "British Columbia".into(),
+        start_date: Some(start),
+        home: Some(p(1)),
+        end_place: Some(p(2)),
+        brief: crate::brief::Brief {
+            place: "British Columbia".into(),
+            nights: Some(5),
+            ends: Some(jiff::civil::date(2027, 7, 6)),
+            fixed: vec![crate::brief::Fixed {
+                date: jiff::civil::date(2027, 7, 3),
+                nights: 2,
+                place_name: "Kelowna".into(),
+                place: Some(p(3)),
+                what: "Family".into(),
+            }],
+            ..Default::default()
+        },
+        ..Trip::default()
+    };
+    let idea = |n: u128, title: &str, minutes: u16, place: u128, status: &str| IdeaBrief {
+        id: Id::from_u128(0x9000 + n),
+        stop: None,
+        title: title.into(),
+        kind: IdeaKind::Sight,
+        status: status.into(),
+        minutes: Some(minutes),
+        place: Some(p(place)),
+    };
+    let ideas = vec![
+        idea(1, "Stanley Park", 180, 4, "kept"),
+        idea(2, "Granville Island", 120, 5, "kept"),
+        idea(3, "Lake Louise", 240, 6, "kept"),
+        idea(4, "Somewhere undecided", 60, 6, "new"),
+    ];
+    (trip, places, ideas)
+}
+
+fn draft_ctx(trip: &Trip, places: &HashMap<Id, PlaceBrief>, ideas: &[IdeaBrief]) -> context::Context {
+    context::build(&Input {
+        trip,
+        places,
+        private: &[],
+        ideas,
+        traveler: &Traveler::default(),
+        focus: Focus::Draft,
+        classes: &[],
+    })
+}
+
+#[test]
+fn a_draft_context_gives_bounds_fixed_days_and_areas() {
+    let (trip, places, ideas) = bounded();
+    let ctx = draft_ctx(&trip, &places, &ideas);
+    assert!(ctx.draft && ctx.trip_ideas && ctx.stop.is_none());
+    let t = &ctx.text;
+    assert!(t.contains("Starts: Richmond on Thu 2027-07-01."), "{t}");
+    assert!(t.contains("Ends: Calgary on Tue 2027-07-06; the route ends there"), "{t}");
+    assert!(t.contains("- f1 Sat 2027-07-03, 2 nights, in Kelowna"), "{t}");
+    assert!(t.contains("\"Family\""), "{t}");
+    assert!(t.contains("Wanted ideas, to build the draft from"), "{t}");
+    assert!(t.contains("Area A: i1, i2"), "the two Vancouver ideas share an area: {t}");
+    assert!(t.contains("Area B: i3"), "{t}");
+    assert!(t.contains("Between areas: A-B"), "{t}");
+    assert!(t.contains("i4 \"Somewhere undecided\" (sight, not decided yet, for the whole trip)"), "{t}");
+    assert!(!has_uuid(t));
+    assert!(prompt::ask(&ctx, "Build a draft").contains("How to draft"));
+    let wish = context::build(&Input { focus: Focus::Wishlist, ..input_of(&trip, &places, &ideas) });
+    assert!(prompt::ask(&wish, "Ideas along the way").contains("propose ideas for the whole trip"));
+}
+
+fn input_of<'a>(trip: &'a Trip, places: &'a HashMap<Id, PlaceBrief>, ideas: &'a [IdeaBrief]) -> Input<'a> {
+    static TRAVELER: std::sync::OnceLock<Traveler> = std::sync::OnceLock::new();
+    Input {
+        trip,
+        places,
+        private: &[],
+        ideas,
+        traveler: TRAVELER.get_or_init(Traveler::default),
+        focus: Focus::Trip,
+        classes: &[],
+    }
+}
+
+#[test]
+fn a_draft_keeps_fixed_days_and_places_wanted_ideas() {
+    let (trip, places, ideas) = bounded();
+    let ctx = draft_ctx(&trip, &places, &ideas);
+    let list: Vec<Change> = serde_json::from_value(json!([
+        {"op": "add_stop", "name": "Vancouver", "nights": 2},
+        {"op": "add_stop", "fixed": "f1", "after": "n1"},
+        {"op": "add_stop", "name": "Banff", "nights": 1, "after": "n2"},
+        {"op": "place_idea", "idea": "i1", "day": "n1.1"},
+        {"op": "place_idea", "idea": "i2", "day": "n1.2", "start": "10:00"},
+        {"op": "place_idea", "idea": "i3", "day": "n3.1"},
+        {"op": "place_idea", "idea": "i3", "day": "n3.1"},
+        {"op": "set_day", "day": "n1.1", "label": "Seawall and forest"},
+        {"op": "place_idea", "idea": "i9", "day": "n1.1"}
+    ]))
+    .unwrap();
+    let (mut ids, zone_ok) = plan_env();
+    let (good, bad) =
+        proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
+    let reasons: Vec<&str> = bad.iter().map(|b| b.1.as_str()).collect();
+    assert_eq!(reasons, ["i3 is already on a day.", "i9 is not an idea."], "{bad:?}");
+    assert_eq!(good.len(), 7);
+    assert_eq!(good[1].text, "Add Kelowna, 2 nights after Vancouver (Family, fixed)");
+    assert!(
+        matches!(good[1].ops.last(), Some(crate::ops::Op::SetStay { stay: Some(s), .. }) if s.booking.status == BookingStatus::Held)
+    );
+    assert_eq!(good[3].text, "Put \"Stanley Park\" on day 1");
+    assert_eq!(good[4].text, "Put \"Granville Island\" on day 2 at 10:00");
+    assert_eq!(good[3].needs, vec![0], "a plan on a new stop's day waits for that stop");
+    assert_eq!(good[3].idea, Some(Id::from_u128(0x9001)));
+    assert_eq!(good[3].day_refs.len(), 1);
+
+    // Accepted later, the new stops' days have other ids: the plans are
+    // bound to them.
+    let mut t = trip.clone();
+    let mut n = 0u128;
+    let mut other = move || {
+        n += 1;
+        Id::from_u128(0xdddd_0000 + n)
+    };
+    for p in &good {
+        let ops = p.bound(&t).unwrap();
+        crate::ops::apply_all(&mut t, &ops, &mut Env { new_id: &mut other, zone_ok: &zone_ok }).unwrap();
+    }
+    let names: Vec<&str> = t.route().iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Vancouver", "Kelowna", "Banff"]);
+    let day2 = t.ordered_days()[1].id;
+    assert_eq!(t.day_items(day2)[0].title, "Granville Island");
+    assert_eq!(t.ordered_days()[0].label, "Seawall and forest");
+    let wanted: Vec<Id> = draft::wanted(&ideas).iter().map(|i| i.id).collect();
+    assert_eq!(wanted.len(), 3);
+    let placed: Vec<Id> = good.iter().filter_map(|p| p.idea).collect();
+    let ok = draft::problems(&t, &places, &wanted, &placed, &[]);
+    assert_eq!(ok, draft::Problems::default(), "fixed days kept, five nights, every wanted idea placed");
+
+    // The family nights first: f1 moves, and the length is off.
+    let list: Vec<Change> = serde_json::from_value(json!([
+        {"op": "add_stop", "fixed": "f1"},
+        {"op": "add_stop", "name": "Vancouver", "nights": 2, "after": "n1"}
+    ]))
+    .unwrap();
+    let (mut ids, zone_ok) = plan_env();
+    let (good, _) = proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
+    let mut t = trip.clone();
+    let (mut ids, zone_ok) = plan_env();
+    for p in &good {
+        crate::ops::apply_all(&mut t, &p.ops, &mut Env { new_id: &mut ids, zone_ok: &zone_ok }).unwrap();
+    }
+    let bad = draft::problems(&t, &places, &wanted, &[], &[Id::from_u128(0x9003)]);
+    assert_eq!(bad.hard.len(), 2, "{:?}", bad.hard);
+    assert!(bad.hard[0].starts_with("f1 (2 nights from Sat 2027-07-03 in Kelowna) is not kept"), "{:?}", bad.hard);
+    assert!(bad.hard[1].contains("4 nights; the trip has 5"), "{:?}", bad.hard);
+    assert_eq!(bad.missing, vec![Id::from_u128(0x9001), Id::from_u128(0x9002)], "i3 was left out with a reason");
+}
+
+#[test]
+fn a_day_holds_about_nine_hours() {
+    let (trip, places, mut ideas) = bounded();
+    ideas[2].minutes = Some(400);
+    ideas.push(IdeaBrief {
+        id: Id::from_u128(0x9005),
+        title: "Long hike".into(),
+        minutes: Some(200),
+        ..ideas[2].clone()
+    });
+    let ctx = draft_ctx(&trip, &places, &ideas);
+    let list: Vec<Change> = serde_json::from_value(json!([
+        {"op": "add_stop", "name": "Banff", "nights": 2},
+        {"op": "place_idea", "idea": "i3", "day": "n1.1"},
+        {"op": "place_idea", "idea": "i5", "day": "n1.1"},
+        {"op": "place_idea", "idea": "i5", "day": "n1.2"},
+        {"op": "place_idea", "idea": "i1", "day": "n1.3"}
+    ]))
+    .unwrap();
+    let (mut ids, zone_ok) = plan_env();
+    let (good, bad) =
+        proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
+    assert_eq!(good.len(), 3);
+    assert_eq!(bad[0].1, "Day 1 would hold about 10 hours; put i5 on another day or leave it out.");
+    assert_eq!(bad[1].1, "n1 has 2 days, so n1.3 is not one of them.");
+}
+
+#[test]
+fn areas_and_links() {
+    let groups = draft::areas(&[(49.3, -123.1), (51.42, -116.18), (49.27, -123.13), (51.40, -116.0)]);
+    assert_eq!(groups, vec![vec![0, 2], vec![1, 3]]);
+    assert_eq!(
+        proposal::clean_url(" https://www.pc.gc.ca/en/pn-np/ab/banff "),
+        "https://www.pc.gc.ca/en/pn-np/ab/banff"
+    );
+    for bad in [
+        "http://example.com",
+        "https://",
+        "https://user@evil.com/",
+        "https://exa mple.com",
+        "javascript:alert(1)",
+        "https://localhost/x",
+    ] {
+        assert_eq!(proposal::clean_url(bad), "", "{bad}");
+    }
+    let a: Answer = serde_json::from_str(
+        r#"{"ideas": [{"title": "Butchart Gardens", "kind": "sight", "why": "Gardens", "url": "https://butchartgardens.com", "tickets": "advised", "tickets_note": "Timed entry in summer"}],
+            "left_out": [{"idea": "i2", "reason": "Too far"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(a.ideas[0].tickets, Tickets::Advised);
+    assert_eq!(a.left_out[0].reason, "Too far");
+    let b = crate::brief::Brief { ends: Some(jiff::civil::date(2027, 7, 6)), ..Default::default() };
+    assert_eq!(b.nights_from(Some(jiff::civil::date(2027, 7, 1))), Some(5));
+    assert_eq!(b.nights_from(Some(jiff::civil::date(2027, 7, 9))), None);
+}
+
+#[test]
+fn maybe_ideas_are_backups_and_groups_are_labels() {
+    let (trip, places, mut ideas) = bounded();
+    ideas.push(IdeaBrief {
+        id: Id::from_u128(0x9006),
+        title: "Capilano bridge".into(),
+        minutes: Some(60),
+        status: "maybe".into(),
+        ..ideas[0].clone()
+    });
+    let ctx = draft_ctx(&trip, &places, &ideas);
+    let t = &ctx.text;
+    assert!(t.contains("Maybe ideas, backups") && t.contains("- i5 \"Capilano bridge\" (sight, about 60 min)"), "{t}");
+    assert!(!t.contains("i5 \"Capilano bridge\" (sight, maybe"), "not on the board in a draft: {t}");
+    let wish = context::build(&Input { focus: Focus::Wishlist, ..input_of(&trip, &places, &ideas) });
+    assert!(
+        wish.text.contains("i5 \"Capilano bridge\" (sight, maybe, kept for later, for the whole trip)"),
+        "{}",
+        wish.text
+    );
+    let asked = prompt::ask(&wish, "Ideas along the way");
+    assert!(asked.contains("same short group"), "{asked}");
+    let system = prompt::system(&Facts { hermes: false, classes: &[], tools: &Tools::default() });
+    assert!(system.contains("Do not guess the traveler's taste from Maybe or turned down"), "{system}");
+    assert!(system.contains("nice-to-sees are wishes, not requirements"), "{system}");
+    assert!(prompt::ask(&ctx, "Build a draft").contains("Nice-to-sees in the brief are not required"));
+
+    let list: Vec<Change> = serde_json::from_value(json!([
+        {"op": "add_stop", "name": "Vancouver", "nights": 2},
+        {"op": "place_idea", "idea": "i5", "day": "n1.1"}
+    ]))
+    .unwrap();
+    let (mut ids, zone_ok) = plan_env();
+    let (good, bad) =
+        proposal::changes(&trip, &ctx, &list, &|_| None, &mut Env { new_id: &mut ids, zone_ok: &zone_ok });
+    assert!(bad.is_empty(), "{bad:?}");
+    assert_eq!(good[1].text, "Put \"Capilano bridge\" on day 1 (a backup from Maybe)");
+    let wanted: Vec<Id> = draft::wanted(&ideas).iter().map(|i| i.id).collect();
+    assert!(!wanted.contains(&Id::from_u128(0x9006)), "a Maybe idea is never required");
+
+    let a: Answer = serde_json::from_str(
+        r#"{"ideas": [{"title": "Lynn Canyon", "kind": "sight", "why": "Free bridge", "group": "  Vancouver   outdoors "}]}"#,
+    )
+    .unwrap();
+    assert_eq!(a.ideas[0].group, "  Vancouver   outdoors ");
 }

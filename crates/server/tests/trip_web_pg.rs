@@ -39,6 +39,16 @@ async fn plan_a_trip_by_hand() {
     assert!(page.body.contains("<h1 id=\"trip-title\">Kyoto</h1>"));
     let days = ids(&page.body, "id=\"day-");
     assert_eq!(days.len(), 3, "two nights and the way home");
+    // The everyday actions in the head; download, print and delete in More.
+    assert!(page.body.contains("trip-more") && page.body.contains("Delete trip"));
+
+    // With a trip, the trips page leads with the trips; the start forms
+    // wait in the New trip sheet (`?new=1`, which htmx fetches too).
+    let home = get(&app, "/", Some(&s)).await.body;
+    assert!(home.contains("New trip") && home.contains("Kyoto"));
+    assert!(!home.contains("start-title"), "no start form on the page");
+    let sheet = get(&app, "/?new=1", Some(&s)).await.body;
+    assert!(sheet.contains("sheet-title") && sheet.contains("start-title") && sheet.contains("plan-title"));
 
     // Quick add, as HTMX: the itinerary comes back with the plan, and the
     // line keeps focus for the next one.

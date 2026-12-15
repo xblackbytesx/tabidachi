@@ -51,6 +51,8 @@
   {% endif %}
   <p class="credit">Search by Nominatim · © OpenStreetMap contributors</p>
   {% endif %}
+  {% else %}
+  <p class="hint">Place search is off on this server, so a home cannot be looked up here.</p>
   {% endif %}
   {% if !home.is_empty() %}
   <form method="post" action="/settings/home"><input type="hidden" name="clear" value="1"><button type="submit" class="quiet-button">Clear home</button></form>
@@ -61,9 +63,9 @@
   <h2 id="traveler-title">You as a traveler</h2>
   <p class="hint">What a travel agent would learn about you. Your agents read it with every ask, on every trip; nothing here is private.</p>
   <form method="post" action="/settings/traveler" class="stacked-form">
-    <fieldset class="share-classes">
+    <fieldset class="toggle-chips">
       <legend>Interests</legend>
-      {% for (i, on) in profile.interests %}<label class="check"><input type="checkbox" name="interest" value="{{ i }}"{% if *on %} checked{% endif %}> {{ i }}</label>{% endfor %}
+      {% for (i, on) in profile.interests %}<label class="toggle"><input type="checkbox" name="interest" value="{{ i }}"{% if *on %} checked{% endif %}>{{ i }}</label>{% endfor %}
     </fieldset>
     <label class="field">More interests <span class="hint">Your own, separated by commas.</span><input name="own" value="{{ profile.own }}" maxlength="600" placeholder="Ramen, jazz bars, ceramics" autocomplete="off"></label>
     <fieldset class="choice-list">
@@ -120,7 +122,7 @@
   {% if let Some(t) = created %}
   <div class="callout" role="status">
     <p><strong>The token, shown this once.</strong> Copy it now; it cannot be shown again.</p>
-    <p class="copy-line"><code>{{ t }}</code></p>
+    <div class="copy-line"><code id="new-token">{{ t }}</code><button type="button" class="compact" data-copy="#new-token">Copy</button></div>
   </div>
   {% endif %}
   {% if !tokens.is_empty() %}

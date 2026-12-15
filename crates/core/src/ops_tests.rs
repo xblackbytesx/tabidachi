@@ -82,9 +82,12 @@ fn dates_are_optional_and_derived() {
     add_stop(&mut trip, "Tokyo", 2);
     let d2 = trip.ordered_days()[2].clone();
     assert_eq!(trip.date_of(&d2), None);
-    ok(&mut trip, Op::SetTrip { title: None, start_date: Some(Some(date(2027, 4, 1))), brief: None, home: None });
+    ok(
+        &mut trip,
+        Op::SetTrip { title: None, start_date: Some(Some(date(2027, 4, 1))), brief: None, home: None, end_place: None },
+    );
     assert_eq!(trip.date_of(&d2), Some(date(2027, 4, 3)));
-    ok(&mut trip, Op::SetTrip { title: None, start_date: Some(None), brief: None, home: None });
+    ok(&mut trip, Op::SetTrip { title: None, start_date: Some(None), brief: None, home: None, end_place: None });
     assert_eq!(trip.start_date, None);
 }
 
@@ -253,11 +256,18 @@ fn transit_starts_when_it_leaves() {
 fn input_is_checked() {
     let mut trip = blank();
     assert!(
-        run(&mut trip, Op::SetTrip { title: Some("  ".into()), start_date: None, brief: None, home: None }).is_err()
+        run(
+            &mut trip,
+            Op::SetTrip { title: Some("  ".into()), start_date: None, brief: None, home: None, end_place: None }
+        )
+        .is_err()
     );
     assert!(
-        run(&mut trip, Op::SetTrip { title: Some("x".repeat(201)), start_date: None, brief: None, home: None })
-            .is_err()
+        run(
+            &mut trip,
+            Op::SetTrip { title: Some("x".repeat(201)), start_date: None, brief: None, home: None, end_place: None }
+        )
+        .is_err()
     );
     let id = Uuid::new_v4();
     let big = Op::AddStop { id, name: "Moon".into(), place: None, nights: 366, tz: None, after: None };
@@ -295,7 +305,7 @@ fn all_or_nothing() {
     let zone_ok = |_: &str| true;
     let mut env = Env { new_id: &mut new_id, zone_ok: &zone_ok };
     let ops = [
-        Op::SetTrip { title: Some("Changed".into()), start_date: None, brief: None, home: None },
+        Op::SetTrip { title: Some("Changed".into()), start_date: None, brief: None, home: None, end_place: None },
         Op::RemoveItem { id: Uuid::new_v4() },
     ];
     assert!(apply_all(&mut trip, &ops, &mut env).is_err());

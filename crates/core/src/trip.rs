@@ -119,7 +119,7 @@ impl BookingStatus {
             BookingStatus::Idea => "Not booked",
             BookingStatus::Held => "On hold",
             BookingStatus::Booked => "Booked",
-            BookingStatus::Cancelled => "Cancelled",
+            BookingStatus::Cancelled => "Canceled",
         }
     }
 }
@@ -220,8 +220,11 @@ pub struct Trip {
     pub start_date: Option<Date>,
     /// The rough idea it started from (milestone 5).
     pub brief: crate::brief::Brief,
-    /// Where the route starts and ends: a place.
+    /// Where the route starts (and ends, without `end_place`): a place.
     pub home: Option<Id>,
+    /// Where the route ends, when not where it starts (milestone 7).
+    #[serde(default)]
+    pub end_place: Option<Id>,
     pub stops: Vec<Stop>,
     pub days: Vec<Day>,
     pub items: Vec<Item>,

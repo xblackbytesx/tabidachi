@@ -21,8 +21,8 @@ pub async fn insert(
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO ideas (id, trip, stop, run, title, kind, why, minutes, notes, place, status) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'new')",
+        "INSERT INTO ideas (id, trip, stop, run, title, kind, why, minutes, notes, place, url, tickets, tickets_note, group_name, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'new')",
     )
     .bind(id)
     .bind(trip)
@@ -34,10 +34,36 @@ pub async fn insert(
     .bind(idea.minutes.map(|m| m as i16))
     .bind(&idea.notes)
     .bind(place)
+    .bind(&idea.url)
+    .bind(idea.tickets.as_str())
+    .bind(&idea.tickets_note)
+    .bind(&idea.group)
     .execute(&st.pool)
     .await?;
-    photo(st, trip, id, idea.kind, &idea.title);
+    photo(st, trip, id, idea.kind, &photo_query(&st.pool, trip, idea).await);
     Ok(id)
+}
+
+/// What a photo is searched for: the title with its stop's name, or for an
+/// idea for the whole trip the brief's "where" (milestone 7): "Butchart
+/// Gardens, British Columbia" finds the garden, the title alone a namesake.
+async fn photo_query(pool: &PgPool, trip: Uuid, idea: &Idea) -> String {
+    let area: Option<String> = match idea.stop {
+        Some(s) => {
+            sqlx::query_scalar("SELECT name FROM stops WHERE id = $1").bind(s).fetch_optional(pool).await.ok().flatten()
+        }
+        None => sqlx::query_scalar("SELECT brief->>'where' FROM trips WHERE id = $1")
+            .bind(trip)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten(),
+    };
+    match area.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) {
+        Some(a) if !idea.title.to_lowercase().contains(&a.to_lowercase()) => format!("{}, {a}", idea.title.trim()),
+        _ => idea.title.trim().to_string(),
+    }
 }
 
 /// A photo for an idea, the way stops get theirs: never hotlinked, stored
@@ -85,11 +111,12 @@ pub async fn insert_proposal(
     summary: &str,
     planned: &[Planned],
     refused: &[(usize, String)],
+    left_out: &[(String, String)],
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO proposals (id, trip, run, summary, changes, refused, status) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending')",
+        "INSERT INTO proposals (id, trip, run, summary, changes, refused, left_out, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')",
     )
     .bind(id)
     .bind(trip)
@@ -97,6 +124,7 @@ pub async fn insert_proposal(
     .bind(summary.chars().take(300).collect::<String>())
     .bind(sqlx::types::Json(planned))
     .bind(sqlx::types::Json(refused))
+    .bind(sqlx::types::Json(left_out))
     .execute(&st.pool)
     .await?;
     Ok(id)
@@ -106,7 +134,8 @@ pub async fn insert_proposal(
 #[derive(Debug, Clone)]
 pub struct Card {
     pub id: Uuid,
-    pub stop: Uuid,
+    /// None: for the whole trip (the wishlist).
+    pub stop: Option<Uuid>,
     pub title: String,
     pub kind: IdeaKind,
     pub why: String,
@@ -118,16 +147,37 @@ pub struct Card {
     pub item: Option<Uuid>,
     /// Who proposed it: an agent's name, or "Your v1 plan".
     pub source: String,
+    pub url: String,
+    pub tickets: tabidachi_core::agent::Tickets,
+    pub tickets_note: String,
+    /// The agent's label for similar ideas, or empty.
+    pub group: String,
 }
 
-type CardRow =
-    (Uuid, Uuid, String, String, String, Option<i16>, String, Option<Uuid>, Option<Uuid>, String, Option<Uuid>, String);
+type CardRow = (
+    Uuid,
+    Option<Uuid>,
+    String,
+    String,
+    String,
+    Option<i16>,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    String,
+    Option<Uuid>,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
 
 /// Every idea of a trip that is not dismissed, oldest first.
 pub async fn board(pool: &PgPool, trip: Uuid) -> Result<Vec<Card>, sqlx::Error> {
     let rows: Vec<CardRow> = sqlx::query_as(
         "SELECT d.id, d.stop, d.title, d.kind, d.why, d.minutes, d.notes, d.place, d.image, d.status, d.item, \
-         CASE WHEN d.source <> '' THEN d.source ELSE COALESCE(r.agent_name, '') END \
+         CASE WHEN d.source <> '' THEN d.source ELSE COALESCE(r.agent_name, '') END, d.url, d.tickets, d.tickets_note, d.group_name \
          FROM ideas d LEFT JOIN agent_runs r ON r.id = d.run \
          WHERE d.trip = $1 AND d.status <> 'dismissed' ORDER BY d.created_at, d.id",
     )
@@ -136,12 +186,12 @@ pub async fn board(pool: &PgPool, trip: Uuid) -> Result<Vec<Card>, sqlx::Error> 
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, stop, title, kind, why, minutes, notes, place, image, status, item, source)| {
-            Some(Card {
+        .filter_map(
+            |(
                 id,
                 stop,
                 title,
-                kind: IdeaKind::parse(&kind)?,
+                kind,
                 why,
                 minutes,
                 notes,
@@ -150,18 +200,42 @@ pub async fn board(pool: &PgPool, trip: Uuid) -> Result<Vec<Card>, sqlx::Error> 
                 status,
                 item,
                 source,
-            })
-        })
+                url,
+                tickets,
+                tickets_note,
+                group,
+            )| {
+                Some(Card {
+                    group,
+                    url,
+                    tickets: tabidachi_core::agent::Tickets::parse(&tickets).unwrap_or_default(),
+                    tickets_note,
+                    id,
+                    stop,
+                    title,
+                    kind: IdeaKind::parse(&kind)?,
+                    why,
+                    minutes,
+                    notes,
+                    place,
+                    image,
+                    status,
+                    item,
+                    source,
+                })
+            },
+        )
         .collect())
 }
 
 /// Keep, dismiss or bring back an idea. Owner-checked.
 pub async fn set_status(pool: &PgPool, owner: Uuid, trip: Uuid, idea: Uuid, status: &str) -> Result<bool, sqlx::Error> {
     let from: &[&str] = match status {
-        "kept" => &["new"],
-        "dismissed" => &["new", "kept"],
-        // Undo of a dismissal.
-        "new" => &["dismissed"],
+        "kept" => &["new", "maybe"],
+        "maybe" => &["new", "kept"],
+        "dismissed" => &["new", "kept", "maybe"],
+        // Undo of a dismissal, no longer wanted, or back from Maybe.
+        "new" => &["dismissed", "kept", "maybe"],
         _ => return Ok(false),
     };
     let r = sqlx::query(
@@ -237,6 +311,19 @@ pub async fn place(
     Ok(item)
 }
 
+/// An idea a draft put on a day, once that plan is accepted.
+pub async fn mark_placed(pool: &PgPool, trip: Uuid, idea: Uuid, item: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE ideas SET status = 'placed', item = $3, decided_at = now() WHERE id = $1 AND trip = $2 AND status <> 'placed'",
+    )
+    .bind(idea)
+    .bind(trip)
+    .bind(item)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// A proposal as the trip page shows it.
 #[derive(Debug, Clone)]
 pub struct Proposal {
@@ -248,6 +335,8 @@ pub struct Proposal {
     pub status: String,
     pub accepted: Vec<i32>,
     pub agent: String,
+    /// A draft's wanted ideas it did not place: (title, why).
+    pub left_out: Vec<(String, String)>,
 }
 
 pub async fn pending(pool: &PgPool, trip: Uuid) -> Result<Vec<Proposal>, sqlx::Error> {
@@ -264,15 +353,17 @@ async fn proposals(pool: &PgPool, trip: Uuid, which: &'static str) -> Result<Vec
         String,
         Vec<i32>,
         String,
+        sqlx::types::Json<Vec<(String, String)>>,
     );
     let sql = format!(
-        "SELECT p.id, p.run, p.summary, p.changes, p.refused, p.status, p.accepted, r.agent_name \
+        "SELECT p.id, p.run, p.summary, p.changes, p.refused, p.status, p.accepted, r.agent_name, p.left_out \
          FROM proposals p JOIN agent_runs r ON r.id = p.run WHERE p.trip = $1 AND {which} ORDER BY p.created_at, p.id"
     );
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(trip).fetch_all(pool).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, run, summary, changes, refused, status, accepted, agent)| Proposal {
+        .map(|(id, run, summary, changes, refused, status, accepted, agent, left_out)| Proposal {
+            left_out: left_out.0,
             id,
             run,
             summary,
@@ -342,7 +433,13 @@ pub fn still_applies(trip: &Trip, changes: &[Planned]) -> Vec<Option<String>> {
     let mut new_id = Uuid::new_v4;
     let zone_ok = |_: &str| true;
     let mut env = tabidachi_core::ops::Env { new_id: &mut new_id, zone_ok: &zone_ok };
-    changes.iter().map(|p| tabidachi_core::ops::apply_all(&mut work, &p.ops, &mut env).err().map(|e| e.0)).collect()
+    changes
+        .iter()
+        .map(|p| match p.bound(&work) {
+            Ok(ops) => tabidachi_core::ops::apply_all(&mut work, &ops, &mut env).err().map(|e| e.0),
+            Err(e) => Some(e),
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- v1 day options

@@ -21,7 +21,7 @@
   {% endif %}
   <form class="inline-form" method="post" action="/trips/{{ s.trip }}/private" hx-post="/trips/{{ s.trip }}/private" hx-target="#sheet" hx-swap="innerHTML">
     <input type="hidden" name="owner" value="{{ s.owner }}">
-    <label class="field">Kind
+    <label class="field private-kind">Kind
       <select name="class">{% for o in s.classes %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
     </label>
     <label class="field field-wide">Value

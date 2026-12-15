@@ -155,6 +155,18 @@ fn about(trip: &Trip, focus: Focus) -> Option<(String, Vec<String>)> {
             p.push("Add a base for day trips".into());
             ("the route".into(), p)
         }
+        Focus::Wishlist => {
+            let mut p = vec!["Ideas along the way".to_string(), "More like the ones I want".into()];
+            if let Some(f) = trip.brief.fixed.first() {
+                p.push(format!("Day trips from {}", f.place_name));
+            }
+            p.push("Something for a rainy day".into());
+            ("the wishlist".into(), p)
+        }
+        Focus::Draft => (
+            "a first draft".into(),
+            vec!["Build a draft from the ideas I want".into(), "Build a slow draft: fewer hotel changes".into()],
+        ),
         Focus::Stop(s) => {
             let n = trip.stop(s).filter(|s| !s.deleted)?.name.trim().to_string();
             (
@@ -572,6 +584,19 @@ pub struct IdeaCard {
     pub kept: bool,
     /// The stop's days for "Put on": (id, label).
     pub days: Vec<(Uuid, String)>,
+    /// The day "Put on" offers first: the one with the plans nearest the
+    /// idea, else the least full (milestone 7).
+    pub pick: Option<Uuid>,
+    pub link: Option<super::wishlist::Link>,
+    pub tickets: &'static str,
+    pub tickets_needed: bool,
+    pub tickets_note: String,
+}
+
+impl IdeaCard {
+    pub fn picks(&self, day: &Uuid) -> bool {
+        self.pick == Some(*day)
+    }
 }
 
 /// One proposed change, shown in its day.
@@ -580,6 +605,8 @@ pub struct Ghost {
     pub n: usize,
     /// add, edit, move, remove or day
     pub kind: &'static str,
+    /// The verb, highlighted: "Add", "Change", "Name this day".
+    pub what: String,
     pub time: String,
     pub title: String,
     pub detail: String,
@@ -597,6 +624,8 @@ pub struct ProposalBar {
     /// Of the open changes, those to the route (shown on the Route tab).
     pub route: usize,
     pub refused: Vec<String>,
+    /// A draft's wanted ideas it did not place: "Title: why".
+    pub left_out: Vec<String>,
 }
 
 /// What the agent desk adds to the editor's view of a trip.
@@ -604,30 +633,57 @@ pub struct ProposalBar {
 pub struct Overlay {
     cards: Vec<crate::desk::ideas::Card>,
     proposals: Vec<crate::desk::ideas::Proposal>,
-    places: HashMap<Uuid, String>,
+    /// Places of the cards and plans: label, latitude, longitude.
+    places: HashMap<Uuid, (String, f64, f64)>,
     /// Unselected options in the trip's kept v1 file, not yet offered.
     v1_options: usize,
+    maps: bool,
+    /// Trip ideas already on a day, for the Wishlist.
+    placed: usize,
 }
+
+/// A Maybe idea close to a day's plans or stop, offered there.
+pub struct Nearby {
+    pub idea: Uuid,
+    pub title: String,
+    /// "about 12 km away".
+    pub distance: String,
+}
+
+/// A day with less than this much planned shows Maybe ideas nearby.
+const ROOM_MINUTES: u32 = 300;
+/// How far a Maybe idea may be from the day's plans or stop.
+const NEARBY_KM: f64 = 30.0;
 
 pub async fn overlay(st: &AppState, t: &Trip) -> Result<Overlay, sqlx::Error> {
     let trip = t.id;
-    let cards: Vec<_> =
-        crate::desk::ideas::board(&st.pool, trip).await?.into_iter().filter(|c| c.status != "placed").collect();
-    let ids: Vec<Uuid> = cards.iter().filter_map(|c| c.place).collect();
-    let places: Vec<(Uuid, String, String)> =
-        sqlx::query_as("SELECT id, name, area FROM places WHERE id = ANY($1)").bind(&ids).fetch_all(&st.pool).await?;
+    let board = crate::desk::ideas::board(&st.pool, trip).await?;
+    let placed = board.iter().filter(|c| c.stop.is_none() && c.status == "placed").count();
+    let cards: Vec<_> = board.into_iter().filter(|c| c.status != "placed").collect();
+    let mut ids: Vec<Uuid> = cards.iter().filter_map(|c| c.place).collect();
+    ids.extend(t.items.iter().filter(|i| !i.deleted).filter_map(|i| i.place));
+    ids.extend(t.route().iter().filter_map(|s| s.place));
+    let places: Vec<(Uuid, String, String, f64, f64)> =
+        sqlx::query_as("SELECT id, name, area, lat, lon FROM places WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(&st.pool)
+            .await?;
     Ok(Overlay {
+        maps: st.maps.is_some(),
+        placed,
         cards,
         proposals: crate::desk::ideas::pending(&st.pool, trip).await?,
         v1_options: crate::desk::ideas::v1_options(st, t).await?.map_or(0, |(_, o)| o.len()),
         places: places
             .into_iter()
-            .map(|(id, name, area)| (id, if area.is_empty() { name } else { format!("{name}, {area}") }))
+            .map(|(id, name, area, lat, lon)| {
+                (id, (if area.is_empty() { name } else { format!("{name}, {area}") }, lat, lon))
+            })
             .collect(),
     })
 }
 
-fn minutes_label(m: Option<i16>) -> String {
+pub(super) fn minutes_label(m: Option<i16>) -> String {
     match m {
         Some(m) if m >= 60 && m % 60 == 0 => format!("about {} h", m / 60),
         Some(m) if m >= 60 => format!("about {} h {} min", m / 60, m % 60),
@@ -660,18 +716,43 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                 )
             })
             .collect();
+        let at = |p: Option<Uuid>| p.and_then(|p| o.places.get(&p)).map(|x| (x.1, x.2));
+        // "Put on" offers the day whose plans are nearest the idea, else
+        // the least full one, earliest first (milestone 7).
+        let pick = |idea: Option<(f64, f64)>| -> Option<Uuid> {
+            let near = |d: Uuid| -> Option<f64> {
+                let i = idea?;
+                trip.day_items(d)
+                    .iter()
+                    .filter_map(|x| at(x.place))
+                    .map(|p| tabidachi_core::agent::km(i, p))
+                    .min_by(f64::total_cmp)
+            };
+            let load = |d: Uuid| tabidachi_core::agent::draft::day_minutes(trip, d);
+            let ids: Vec<Uuid> = days.iter().map(|d| d.0).collect();
+            ids.iter()
+                .filter_map(|d| near(*d).map(|k| (*d, k)))
+                .min_by(|a, b| a.1.total_cmp(&b.1).then(load(a.0).cmp(&load(b.0))))
+                .map(|x| x.0)
+                .or_else(|| ids.iter().copied().min_by_key(|d| load(*d)))
+        };
         s.ideas = o
             .cards
             .iter()
-            .filter(|c| c.stop == s.id)
+            .filter(|c| c.stop == Some(s.id))
             .map(|c| IdeaCard {
+                pick: pick(at(c.place)),
+                link: super::wishlist::Link::of(&c.url),
+                tickets: c.tickets.label(),
+                tickets_needed: c.tickets == tabidachi_core::agent::Tickets::Required,
+                tickets_note: c.tickets_note.clone(),
                 id: c.id,
                 title: c.title.clone(),
                 kind: c.kind.label(),
                 why: c.why.clone(),
                 minutes: minutes_label(c.minutes),
                 notes: c.notes.clone(),
-                place: c.place.and_then(|p| o.places.get(&p).cloned()).unwrap_or_default(),
+                place: c.place.and_then(|p| o.places.get(&p)).map(|p| p.0.clone()).unwrap_or_default(),
                 image: c.image,
                 source: c.source.clone(),
                 kept: c.status == "kept",
@@ -693,23 +774,32 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
             }
             open += 1;
             let problem = problems.get(n).cloned().flatten();
+            let waits = c
+                .needs
+                .iter()
+                .find(|d| !p.accepted.contains(&(**d as i32)))
+                .and_then(|d| p.changes.get(*d))
+                .map(|d| d.text.clone());
+            let g = |kind| super::route::RouteGhost {
+                proposal: p.id,
+                n,
+                kind,
+                text: c.text.clone(),
+                agent: p.agent.clone(),
+                problem: problem.clone(),
+                waits: waits.clone(),
+            };
+            // A plan on a day of a stop the same proposal adds shows under
+            // that proposed stop on Route (milestone 7: drafts).
+            if let Some((_, r)) = c.day_refs.first()
+                && trip.stop(r.stop).is_none()
+            {
+                route += 1;
+                marks.push((r.stop, g("plan")));
+                continue;
+            }
             if c.is_route() {
                 route += 1;
-                let waits = c
-                    .needs
-                    .iter()
-                    .find(|d| !p.accepted.contains(&(**d as i32)))
-                    .and_then(|d| p.changes.get(*d))
-                    .map(|d| d.text.clone());
-                let g = |kind| super::route::RouteGhost {
-                    proposal: p.id,
-                    n,
-                    kind,
-                    text: c.text.clone(),
-                    agent: p.agent.clone(),
-                    problem: problem.clone(),
-                    waits: waits.clone(),
-                };
                 match c.ops.first() {
                     Some(Op::AddStop { id, name, nights, after, .. }) => {
                         let start = c.ops.iter().any(|o| matches!(o, Op::MoveStop { after: None, .. }));
@@ -743,13 +833,20 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                 }
                 continue;
             }
-            let ghost = |kind, day: Uuid, time: String, title: String, detail: String| {
+            let ghost = |kind: &'static str, day: Uuid, time: String, title: String, detail: String| {
+                let what = match kind {
+                    "add" => "Add",
+                    "move" => "Move",
+                    "remove" => "Remove",
+                    _ => "Change",
+                };
                 (
                     day,
                     Ghost {
                         proposal: p.id,
                         n,
                         kind,
+                        what: what.to_string(),
                         time,
                         title,
                         detail,
@@ -758,11 +855,14 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                     },
                 )
             };
-            let duration = c.ops.iter().find_map(|o| match o {
+            // A plan on a day of a stop added since: on that stop's real day.
+            let ops =
+                if c.day_refs.is_empty() { c.ops.clone() } else { c.bound(trip).unwrap_or_else(|_| c.ops.clone()) };
+            let duration = ops.iter().find_map(|o| match o {
                 Op::SetItem(x) => x.duration_min.flatten(),
                 _ => None,
             });
-            let (day, g) = match c.ops.first() {
+            let (day, g) = match ops.first() {
                 Some(Op::AddItem { day, start, end, title, notes, kind, .. }) => {
                     let mut d = vec![kind.label().to_string()];
                     if let Some(m) = duration {
@@ -781,7 +881,7 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                     let Some(i) = trip.item(x.id) else { continue };
                     let mut d = Vec::new();
                     if let Some(tl) = &x.title {
-                        d.push(format!("named {tl}"));
+                        d.push(format!("renamed {tl}"));
                     }
                     if let Some(s) = x.start {
                         d.push(match s {
@@ -825,14 +925,18 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                     ghost("remove", i.day, hm(i.start), i.title.clone(), "taken off this day".into())
                 }
                 Some(Op::SetDay { id, label, notes }) => {
-                    let mut d = Vec::new();
-                    if let Some(l) = label {
-                        d.push(format!("named {l}"));
-                    }
-                    if let Some(n) = notes {
-                        d.push(format!("notes: {}", n.trim()));
-                    }
-                    ghost("day", *id, String::new(), "This day".into(), d.join(" · "))
+                    // "Name this day: Temples, slowly", "New notes for this day".
+                    let notes = notes.as_ref().map(|n| n.trim().to_string());
+                    let (what, title, detail) = match (label.as_ref().map(|l| l.trim()), notes) {
+                        (Some(""), n) => ("Clear", "this day's name".to_string(), n.map(|n| format!("notes: {n}"))),
+                        (Some(l), n) => ("Name this day", l.to_string(), n.map(|n| format!("notes: {n}"))),
+                        (None, Some(n)) if n.is_empty() => ("Clear", "this day's notes".to_string(), None),
+                        (None, Some(n)) => ("New notes", "for this day".to_string(), Some(n)),
+                        (None, None) => continue,
+                    };
+                    let (day, mut g) = ghost("day", *id, String::new(), title, detail.unwrap_or_default());
+                    g.what = what.to_string();
+                    (day, g)
                 }
                 _ => continue,
             };
@@ -846,12 +950,49 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
                 open,
                 route,
                 refused: p.refused.iter().map(|(_, r)| r.clone()).collect(),
+                left_out: p.left_out.iter().map(|(t, r)| format!("{t}: {r}")).collect(),
             });
         }
     }
     for d in t.stops.iter_mut().flat_map(|s| s.days.iter_mut()).chain(t.home.iter_mut()) {
         if let Some(g) = ghosts.remove(&d.id) {
             d.ghosts = g;
+        }
+    }
+    // Second chances: on a day with room, the Maybe ideas close to its
+    // plans or its stop, nearest first.
+    let at = |p: Option<Uuid>| p.and_then(|p| o.places.get(&p)).map(|x| (x.1, x.2));
+    let maybes: Vec<(&crate::desk::ideas::Card, (f64, f64))> = o
+        .cards
+        .iter()
+        .filter(|c| c.stop.is_none() && c.status == "maybe")
+        .filter_map(|c| at(c.place).map(|p| (c, p)))
+        .collect();
+    if !maybes.is_empty() {
+        for d in t.stops.iter_mut().flat_map(|s| s.days.iter_mut()) {
+            if tabidachi_core::agent::draft::day_minutes(trip, d.id) >= ROOM_MINUTES {
+                continue;
+            }
+            let stop_place = trip.day(d.id).and_then(|x| x.stop).and_then(|s| trip.stop(s)).and_then(|s| s.place);
+            let spots: Vec<(f64, f64)> =
+                trip.day_items(d.id).iter().filter_map(|i| at(i.place)).chain(at(stop_place)).collect();
+            let mut near: Vec<(f64, &crate::desk::ideas::Card)> = maybes
+                .iter()
+                .filter_map(|(c, p)| {
+                    let k = spots.iter().map(|s| tabidachi_core::agent::km(*s, *p)).fold(f64::INFINITY, f64::min);
+                    (k <= NEARBY_KM).then_some((k, *c))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            d.maybe_nearby = near
+                .into_iter()
+                .take(2)
+                .map(|(k, c)| Nearby {
+                    idea: c.id,
+                    title: c.title.clone(),
+                    distance: format!("{} away", tabidachi_core::agent::km_text(k)),
+                })
+                .collect();
         }
     }
     let rows = &mut t.route.rows;
@@ -868,6 +1009,8 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
             r.marks.push(g);
         }
     }
+    t.wishlist = super::wishlist::build(&o.cards, &o.places, &t.bounds, o.maps, super::tripview::rgb(&t.accent));
+    t.wishlist.placed = o.placed;
 }
 
 // ---------------------------------------------------------------- deciding
@@ -906,16 +1049,117 @@ pub async fn keep(
     if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "kept").await? {
         return Err(Error::NotFound);
     }
-    super::trip::after_desk(
+    let for_trip: Option<Option<Uuid>> =
+        sqlx::query_scalar("SELECT stop FROM ideas WHERE id = $1").bind(idea).fetch_optional(&st.pool).await?;
+    if !matches!(for_trip, Some(None)) {
+        return super::trip::after_desk(
+            &st,
+            &headers,
+            user.account.id,
+            id,
+            "Kept on the board.".into(),
+            None,
+            format!("idea-{idea}"),
+        )
+        .await;
+    }
+    // Wanted one of a group with others still undecided: offer to put the
+    // others on Maybe in one click. Nothing moves without it.
+    let (label, others) = siblings(&st, id, idea, "new").await?;
+    let offer = (!others.is_empty()).then(|| {
+        let n = others.len();
+        (
+            format!("/trips/{id}/ideas/{idea}/others-maybe"),
+            format!("Put the other {n} in \u{201c}{label}\u{201d} on Maybe"),
+        )
+    });
+    super::trip::after_desk_offer(
         &st,
         &headers,
         user.account.id,
         id,
-        "Kept on the board.".into(),
-        None,
+        "Wanted: a draft will use it.".into(),
+        offer,
         format!("idea-{idea}"),
     )
     .await
+}
+
+/// The other trip ideas in an idea's group with this status, and the
+/// group's label.
+async fn siblings(st: &AppState, trip: Uuid, idea: Uuid, status: &str) -> Result<(String, Vec<Uuid>), Error> {
+    let board = crate::desk::ideas::board(&st.pool, trip).await?;
+    let Some(me) = board.iter().find(|c| c.id == idea && c.stop.is_none()) else {
+        return Ok((String::new(), Vec::new()));
+    };
+    let label = super::wishlist::group_label(me);
+    let others = board
+        .iter()
+        .filter(|c| c.id != idea && c.stop.is_none() && c.status == status)
+        .filter(|c| super::wishlist::same_group(&super::wishlist::group_label(c), &label))
+        .map(|c| c.id)
+        .collect();
+    Ok((label, others))
+}
+
+/// Liked, but not now: the Maybe shelf (milestone 7 additions).
+pub async fn maybe(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "maybe").await? {
+        return Err(Error::NotFound);
+    }
+    let undo = format!("/trips/{id}/ideas/{idea}/restore");
+    super::trip::after_desk(&st, &headers, user.account.id, id, "On the Maybe shelf.".into(), Some(undo), String::new())
+        .await
+}
+
+/// After a Want: the group's other undecided ideas go on Maybe together,
+/// in one statement, so Undo can take back exactly these.
+pub async fn others_maybe(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let owner = user.account.id;
+    crate::trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let (label, others) = siblings(&st, id, idea, "new").await?;
+    let n = sqlx::query(
+        "UPDATE ideas SET status = 'maybe', decided_at = now() WHERE trip = $1 AND id = ANY($2) AND status = 'new'",
+    )
+    .bind(id)
+    .bind(&others)
+    .execute(&st.pool)
+    .await?
+    .rows_affected();
+    let undo = format!("/trips/{id}/ideas/{idea}/others-back");
+    let note = format!("{n} from \u{201c}{label}\u{201d} on the Maybe shelf.");
+    super::trip::after_desk(&st, &headers, owner, id, note, Some(undo), String::new()).await
+}
+
+/// Undo of `others_maybe`: the group's ideas put on Maybe last, together.
+pub async fn others_back(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, idea)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let owner = user.account.id;
+    crate::trips::owned(&st.pool, owner, id).await?.ok_or(Error::NotFound)?;
+    let (_, shelved) = siblings(&st, id, idea, "maybe").await?;
+    sqlx::query(
+        "UPDATE ideas SET status = 'new', decided_at = now() WHERE trip = $1 AND id = ANY($2) AND status = 'maybe' \
+         AND decided_at = (SELECT max(decided_at) FROM ideas WHERE trip = $1 AND id = ANY($2) AND status = 'maybe')",
+    )
+    .bind(id)
+    .bind(&shelved)
+    .execute(&st.pool)
+    .await?;
+    super::trip::after_desk(&st, &headers, owner, id, "Back on the list.".into(), None, String::new()).await
 }
 
 pub async fn dismiss(

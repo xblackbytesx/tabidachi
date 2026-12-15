@@ -249,6 +249,20 @@ pub async fn save(
     let classes: Vec<String> = d.classes.iter().map(|c| c.as_str().to_string()).collect();
     let location = if d.local { "local" } else { "cloud" };
     let mut tx = pool.begin().await?;
+    // The Ask sheet picks agents by name, so two may not share one.
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agents WHERE owner = $1 AND lower(name) = lower($2) AND id IS DISTINCT FROM $3)",
+    )
+    .bind(owner)
+    .bind(&name)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if taken {
+        return Err(ChangeError::Refused(format!(
+            "You already have an agent called {name}; give this one another name."
+        )));
+    }
     let id = match id {
         Some(id) => {
             let r = sqlx::query(

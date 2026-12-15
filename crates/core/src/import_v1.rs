@@ -580,7 +580,13 @@ pub fn convert(json: &str, trip_id: Id, env: Env) -> Result<Built, Refused> {
             "No readable start date: the dates are open, days are numbered.",
         );
     }
-    run.b.op(Op::SetTrip { title: Some(title), start_date: Some(trip_start), brief: None, home: None })?;
+    run.b.op(Op::SetTrip {
+        title: Some(title),
+        start_date: Some(trip_start),
+        brief: None,
+        home: None,
+        end_place: None,
+    })?;
 
     let tz_raw = s(&root, "timezone");
     let tz = if tz_raw.is_empty() {

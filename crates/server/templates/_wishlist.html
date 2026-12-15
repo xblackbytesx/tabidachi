@@ -1,0 +1,182 @@
+{%- import "_icons.html" as icons -%}
+{%- import "_place.html" as places -%}
+{#- The Wishlist tab (milestone 7): the bounds, the ideas for the whole
+    trip marked Want or Not for us, their map, and Build a draft. Expects
+    `t`. -#}
+<section class="wishlist" aria-labelledby="wishlist-title">
+  <header class="route-head">
+    <div>
+      <h2 id="wishlist-title">Wishlist</h2>
+      <p class="route-totals"><strong>{{ t.wishlist.wanted }} wanted</strong>{% if t.wishlist.undecided > 0 %} · {{ t.wishlist.undecided }} to decide{% endif %}{% if t.wishlist.placed > 0 %} · {{ t.wishlist.placed }} on the days{% endif %}</p>
+    </div>
+    <div class="button-row">
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask for ideas</a>
+      {% if t.wishlist.can_draft() %}
+      <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#sheet" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
+      {% endif %}
+    </div>
+  </header>
+
+  {% for p in t.proposals %}
+  <section class="proposal" aria-labelledby="wish-proposal-{{ p.id }}">
+    <p id="wish-proposal-{{ p.id }}"><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> proposes {% if p.open == 1 %}a change{% else %}{{ p.open }} changes{% endif %}: {{ p.summary }}. <a href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">See it on Route</a>.</p>
+  </section>
+  {% endfor %}
+
+  <section class="bounds" aria-labelledby="bounds-title">
+    <h3 id="bounds-title">What you know already</h3>
+    <dl class="bounds-list">
+      <div><dt>Starts</dt><dd>{% if t.bounds.start.is_empty() %}<span class="hint">Where not set</span>{% else %}{{ t.bounds.start }}{% endif %}{% if !t.bounds.start_date.is_empty() %} · {{ t.bounds.start_date }}{% endif %}</dd></div>
+      <div><dt>Ends</dt><dd>{% if t.bounds.end.is_empty() %}{% if t.bounds.start.is_empty() %}<span class="hint">Where not set</span>{% else %}Back at the start{% endif %}{% else %}{{ t.bounds.end }}{% endif %}{% if !t.bounds.end_date.is_empty() %} · {{ t.bounds.end_date }}{% endif %}{% if !t.bounds.length.is_empty() %} <span class="meta">({{ t.bounds.length }})</span>{% endif %}</dd></div>
+      <div><dt>Who</dt><dd>{% if t.bounds.who.is_empty() %}<span class="hint">Not set: add who is going below.</span>{% else %}{{ t.bounds.who }}{% endif %}</dd></div>
+      {% if !t.bounds.must_see.is_empty() %}<div><dt>Must see</dt><dd>{{ t.bounds.must_see }}</dd></div>{% endif %}
+      {% if !t.bounds.nice_to_see.is_empty() %}<div><dt>Nice to see</dt><dd>{{ t.bounds.nice_to_see }}</dd></div>{% endif %}
+      <div><dt>Fixed days</dt><dd>
+        {% if t.bounds.fixed.is_empty() %}<span class="hint">None: add a family visit or tickets for a set day below.</span>{% else %}
+        <ul class="fixed-list">
+          {% for f in t.bounds.fixed %}
+          <li>
+            <span>{{ f.text }}{% if f.on_trip %} <span class="chip">on the route</span>{% endif %}</span>
+            <form method="post" action="/trips/{{ t.id }}/fixed/{{ f.n }}/remove" hx-post="/trips/{{ t.id }}/fixed/{{ f.n }}/remove" hx-target="#itinerary" hx-swap="outerHTML">
+              <button type="submit" class="icon-button" aria-label="Remove the fixed day {{ f.text }}" title="Remove">{% call icons::icon("close") %}{% endcall %}</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </dd></div>
+    </dl>
+    <div class="bounds-edit">
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=wishlist&amp;brief=1" hx-get="/trips/{{ t.id }}/brief" hx-target="#sheet" hx-push-url="false">{% call icons::icon("edit") %}{% endcall %}Must and nice to see</a>
+      <details class="edit">
+        <summary class="quiet-button">{% call icons::icon("calendar") %}{% endcall %}Dates</summary>
+        <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/dates" hx-post="/trips/{{ t.id }}/dates" hx-target="#itinerary" hx-swap="outerHTML">
+          <div class="field-row">
+            <label class="field">First day <input name="start" type="date" value="{{ t.bounds.start_value }}"></label>
+            <label class="field">Last day <input name="end" type="date" value="{{ t.bounds.end_value }}"></label>
+          </div>
+          <div class="button-row"><button type="submit" class="primary-button">Save the dates</button></div>
+        </form>
+      </details>
+      <details class="edit">
+        <summary class="quiet-button">{% call icons::icon("people") %}{% endcall %}Who</summary>
+        <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/party" hx-post="/trips/{{ t.id }}/party" hx-target="#itinerary" hx-swap="outerHTML">
+          <div class="field-row">
+            <label class="field">Adults
+              <input name="adults" type="number" min="0" max="20" value="{{ t.bounds.adults_value }}" inputmode="numeric">
+            </label>
+            <label class="field">Children
+              <input name="children" type="number" min="0" max="20" value="{{ t.bounds.children_value }}" inputmode="numeric">
+            </label>
+            <label class="field"><span class="field-name">Ages <span class="hint">optional</span></span>
+              <input name="ages" value="{{ t.bounds.ages_value }}" maxlength="60" placeholder="7, 11" inputmode="numeric">
+            </label>
+          </div>
+          <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+        </form>
+      </details>
+      {% if let Some(f) = t.bounds.start_field %}
+      <details class="edit">
+        <summary class="quiet-button">{% call icons::icon("home") %}{% endcall %}Where it starts</summary>
+        <p class="hint">The airport or town the trip begins in. New trips take your home from Settings. Agents are told only the town.</p>
+        {% call places::field(f) %}{% endcall %}
+      </details>
+      {% endif %}
+      {% if let Some(f) = t.bounds.end_field %}
+      <details class="edit">
+        <summary class="quiet-button">{% call icons::icon("pin") %}{% endcall %}Where it ends</summary>
+        <p class="hint">Only when it is not where the trip starts, like flying home from another city.</p>
+        {% call places::field(f) %}{% endcall %}
+      </details>
+      {% endif %}
+      <details class="edit">
+        <summary class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Add a fixed day</summary>
+        <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/fixed" hx-post="/trips/{{ t.id }}/fixed" hx-target="#itinerary" hx-swap="outerHTML">
+          <div class="field-row">
+            <label class="field">Date <input name="date" type="date" required value="{{ t.bounds.start_value }}"></label>
+            <label class="field"><span class="field-name">Nights <span class="hint">0 for a day</span></span><input name="nights" type="number" min="0" max="30" value="0" inputmode="numeric"></label>
+          </div>
+          <div class="field-row">
+            <label class="field">Where <input name="where" required maxlength="200" placeholder="Kelowna" autocomplete="off"></label>
+            <label class="field">What <input name="what" maxlength="200" placeholder="Family visit"></label>
+          </div>
+          <p class="hint">A draft keeps it: a stay on those nights, or a plan on that day.</p>
+          <div class="button-row"><button type="submit" class="primary-button">Add</button></div>
+        </form>
+      </details>
+    </div>
+  </section>
+
+  {% if let Some(m) = t.wishlist.map %}
+  <figure class="map route-map">
+    <img src="{{ t.maps_base }}/maps/wishlist/{{ t.id }}?v={{ m.key }}" width="{{ m.spec.width }}" height="{{ m.spec.height }}" loading="lazy" decoding="async" alt="Map of the ideas, numbered as in the list, with where the trip starts and ends">
+    <figcaption class="map-credit"><a href="/settings#about-title">© OpenStreetMap contributors</a></figcaption>
+  </figure>
+  {% endif %}
+
+  {% if t.wishlist.is_empty() %}
+  <div class="route-empty">
+    {% if t.wishlist.placed > 0 %}
+    <p>{{ t.wishlist.placed }} wanted {% if t.wishlist.placed == 1 %}idea is{% else %}ideas are{% endif %} on the <a href="/trips/{{ t.id }}?view=days">days</a> now. Ask for more ideas to add to the trip.</p>
+    {% else %}
+    <p>No ideas yet. Ask an agent for things to do between where the trip starts and ends; you mark each one Want or Not for us, and the route and days come after, from the ones you want.</p>
+    {% endif %}
+    <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ideas along the way</a>
+  </div>
+  {% else %}
+  {% for g in t.wishlist.groups %}
+  {% if t.wishlist.grouped() %}<h4 class="wish-group">{{ g.label }} <span class="meta">{{ g.cards.len() }}</span></h4>{% endif %}
+  <ul class="idea-list wish-list">
+    {% for c in g.cards %}
+    <li class="idea{% if c.wanted %} idea-kept{% endif %}" id="idea-{{ c.id }}">
+      {% if let Some(img) = c.image %}<img class="idea-photo" src="/images/{{ img }}/640" width="640" height="360" alt="" loading="lazy" decoding="async">{% endif %}
+      <div class="idea-body">
+        <p class="chips">{% if let Some(n) = c.number %}<span class="wish-number" title="On the map as {{ n }}">{{ n }}</span>{% endif %}<span class="chip chip-idea">{{ c.kind }}</span>{% if !c.minutes.is_empty() %}<span class="chip">{{ c.minutes }}</span>{% endif %}{% if !c.tickets.is_empty() %}<span class="chip{% if c.tickets_needed %} chip-tickets{% endif %}">{{ c.tickets }}</span>{% endif %}{% if c.wanted %}<span class="chip chip-wanted">{% call icons::icon("check") %}{% endcall %}Wanted</span>{% endif %}</p>
+        <p class="idea-title">{{ c.title }}</p>
+        {% if !c.place.is_empty() %}<p class="meta idea-place">{% call icons::icon("pin") %}{% endcall %}{{ c.place }}</p>{% endif %}
+        {% if !c.why.is_empty() %}<p class="idea-why">{{ c.why }}</p>{% endif %}
+        {% if !c.tickets_note.is_empty() %}<p class="meta">{{ c.tickets_note }}</p>{% endif %}
+        {% if !c.notes.is_empty() %}<p class="meta">{{ c.notes }}</p>{% endif %}
+        {% if let Some(l) = c.link %}<p class="meta"><a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{% call icons::icon("link") %}{% endcall %}{{ l.host }}</a> <span class="hint">from the agent</span></p>{% endif %}
+        {% if !c.source.is_empty() %}<p class="meta">From {{ c.source }}</p>{% endif %}
+      </div>
+      <div class="idea-actions">
+        <div class="button-row">
+          {% if c.wanted %}
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/restore" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/restore" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">Not sure after all</button></form>
+          {% else %}
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Want</button></form>
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/maybe" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/maybe" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button" title="Liked, but not now: kept on the Maybe shelf">{% call icons::icon("down") %}{% endcall %}Maybe</button></form>
+          {% endif %}
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Not for us</button></form>
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+  {% if !t.wishlist.maybe.is_empty() %}
+  <details class="edit maybe-shelf">
+    <summary class="quiet-button">Maybe ({{ t.wishlist.maybe.len() }})</summary>
+    <p class="hint">Liked, kept for later. Agents use them only as backups on a day with room, and do not offer them again.</p>
+    <ul class="maybe-list">
+      {% for c in t.wishlist.maybe %}
+      <li id="idea-{{ c.id }}">
+        <div>
+          <p class="idea-title">{{ c.title }}</p>
+          <p class="meta">{{ c.kind }}{% if !c.minutes.is_empty() %} · {{ c.minutes }}{% endif %}{% if !c.place.is_empty() %} · {{ c.place }}{% endif %}{% if !c.tickets.is_empty() %} · {{ c.tickets }}{% endif %}</p>
+          {% if !c.why.is_empty() %}<p class="meta">{{ c.why }}</p>{% endif %}
+          {% if let Some(l) = c.link %}<p class="meta"><a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{% call icons::icon("link") %}{% endcall %}{{ l.host }}</a></p>{% endif %}
+        </div>
+        <div class="button-row">
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/keep" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Want</button></form>
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/restore" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/restore" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("up") %}{% endcall %}Back to the list</button></form>
+          <form method="post" action="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ t.id }}/ideas/{{ c.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Not for us</button></form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>

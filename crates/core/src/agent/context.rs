@@ -33,6 +33,13 @@ pub struct Context {
     pub focus: String,
     /// The stop the ask belongs to, when there is one: where new ideas go.
     pub stop: Option<Id>,
+    /// New ideas without a stop go on the trip's wishlist (milestone 7):
+    /// asks from the Wishlist view, drafts, and trips without stops.
+    pub trip_ideas: bool,
+    /// The ask is for a draft: route and days from the wanted ideas.
+    pub draft: bool,
+    /// The ideas the handles name (for placing one on a day).
+    pub ideas: Vec<IdeaBrief>,
     /// Every placeholder used, so proposals that copy one are refused.
     pub placeholders: Vec<String>,
 }
@@ -87,11 +94,20 @@ pub fn build(input: &Input) -> Context {
     let days = trip.ordered_days();
     let nights = trip.nights();
     let _ = write!(t, "Trip: {}; {} night{}", quote(&trip.title), nights, if nights == 1 { "" } else { "s" });
-    match trip.start_date {
-        Some(d) => {
-            let _ = writeln!(t, ", from {} to {}.", day_date(d), day_date(end(d, days.len())));
+    // Without stops there are no days yet: the brief's last day says how
+    // far the dates go (milestone 7).
+    let last_day = match trip.start_date {
+        Some(d) if !days.is_empty() => Some(end(d, days.len())),
+        _ => trip.brief.ends,
+    };
+    match (trip.start_date, last_day) {
+        (Some(d), Some(e)) => {
+            let _ = writeln!(t, ", from {} to {}.", day_date(d), day_date(e));
         }
-        None => {
+        (Some(d), None) => {
+            let _ = writeln!(t, ", from {}; the last day is not set yet.", day_date(d));
+        }
+        (None, _) => {
             let _ = writeln!(t, ", dates not set yet (days are numbered).");
         }
     }
@@ -106,11 +122,48 @@ pub fn build(input: &Input) -> Context {
         }
     }
     // Home is a place, but only its town reaches an agent, never a street,
-    // and its position only to about 10 km.
+    // and its position only to about 10 km. So is the end (milestone 7).
     let home = trip.home.and_then(|p| input.places.get(&p));
-    if let Some(p) = home {
-        let town = if p.area.trim().is_empty() { p.name.trim() } else { p.area.trim() };
-        let _ = writeln!(t, "\nHome: {town}; the route starts and ends there.");
+    let end_place = trip.end_place.and_then(|p| input.places.get(&p));
+    // Only the town, as for home: never coordinates or a street.
+    let town = |p: &PlaceBrief| one_line(if p.area.trim().is_empty() { p.name.trim() } else { p.area.trim() });
+    let on = |d: Option<jiff::civil::Date>| d.map(|d| format!(" on {}", day_date(d))).unwrap_or_default();
+    match (home, end_place) {
+        (Some(h), None) => {
+            let (a, b) = (on(trip.start_date), on(last_day));
+            if a.is_empty() && b.is_empty() {
+                let _ = writeln!(t, "\nHome: {}; the route starts and ends there.", town(h));
+            } else {
+                let _ = writeln!(t, "\nHome: {}; the route starts there{a} and ends there{b}.", town(h));
+            }
+        }
+        (h, Some(e)) => {
+            let _ = writeln!(t);
+            if let Some(h) = h {
+                let _ = writeln!(t, "Starts: {}{}.", town(h), on(trip.start_date));
+            }
+            let _ = writeln!(t, "Ends: {}{}; the route ends there, not back at the start.", town(e), on(last_day));
+        }
+        (None, None) => {}
+    }
+    if !trip.brief.fixed.is_empty() {
+        let _ = writeln!(t, "\nFixed days (the traveler must be there; keep them exactly; f1, f2 are their handles):");
+        for (n, f) in trip.brief.fixed.iter().enumerate() {
+            let at = f
+                .place
+                .and_then(|p| input.places.get(&p))
+                .map(|p| place_text(p, false, &f.place_name))
+                .unwrap_or_default();
+            let what = if f.what.is_empty() { String::new() } else { format!(": {}", quote(&f.what)) };
+            let len = match f.nights {
+                0 => "a plan that day".to_string(),
+                1 => "1 night".to_string(),
+                k => format!("{k} nights"),
+            };
+            let done = if super::draft::fixed_on_trip(trip, input.places, f) { " (already on the trip)" } else { "" };
+            let _ =
+                writeln!(t, "- f{} {}, {len}, in {}{at}{what}{done}", n + 1, day_date(f.date), one_line(&f.place_name));
+        }
     }
     let home_at = home.and_then(|p| Some(((p.lat? * 10.0).round() / 10.0, (p.lon? * 10.0).round() / 10.0)));
 
@@ -179,6 +232,8 @@ pub fn build(input: &Input) -> Context {
     let (focus, stop, full): (String, Option<Id>, Vec<Id>) = match input.focus {
         Focus::Trip => ("the trip".into(), None, Vec::new()),
         Focus::Route => ("the route: its stops, their order and nights".into(), None, Vec::new()),
+        Focus::Wishlist => ("ideas for the whole trip, within its start, end and fixed days".into(), None, Vec::new()),
+        Focus::Draft => ("a first draft: the route and days, built from the wanted ideas".into(), None, Vec::new()),
         Focus::Stop(s) => (h(s), Some(s), days.iter().filter(|d| d.stop == Some(s)).map(|d| d.id).collect()),
         Focus::Day(d) => (h(d), trip.day(d).and_then(|d| d.stop), around(&days, d)),
         Focus::Item(i) => match trip.item(i) {
@@ -220,27 +275,50 @@ pub fn build(input: &Input) -> Context {
         }
     }
 
-    let board: Vec<&IdeaBrief> =
-        input.ideas.iter().filter(|i| i.status != "dismissed" && (stop.is_none() || Some(i.stop) == stop)).collect();
+    let draft = input.focus == Focus::Draft;
+    let trip_ideas = matches!(input.focus, Focus::Wishlist | Focus::Draft)
+        || (matches!(input.focus, Focus::Trip | Focus::Route) && trip.route().is_empty());
+    let mine = |i: &&IdeaBrief| stop.is_none() || i.stop == stop;
+    fn status(i: &IdeaBrief) -> &str {
+        match i.status.as_str() {
+            "kept" => "wanted",
+            "new" => "not decided yet",
+            "placed" => "on a day",
+            "maybe" => "maybe, kept for later",
+            x => x,
+        }
+    }
+    let board: Vec<&IdeaBrief> = input
+        .ideas
+        .iter()
+        .filter(|i| i.status != "dismissed" && mine(i))
+        .filter(|i| !(draft && matches!(i.status.as_str(), "kept" | "maybe") && i.stop.is_none()))
+        .collect();
     if !board.is_empty() {
         let _ = writeln!(t, "\nIdeas already on the board (do not offer these again):");
         for i in board {
+            let at = match i.stop {
+                Some(s) => format!("at {}", h(s)),
+                None => "for the whole trip".into(),
+            };
             let _ = writeln!(
                 t,
-                "- {} {} ({}, {}, at {})",
+                "- {} {} ({}, {}, {at})",
                 h(i.id),
                 quote(&i.title),
                 i.kind.label().to_lowercase(),
-                i.status,
-                h(i.stop)
+                status(i)
             );
         }
     }
-    let dismissed: Vec<&IdeaBrief> =
-        input.ideas.iter().filter(|i| i.status == "dismissed" && (stop.is_none() || Some(i.stop) == stop)).collect();
+    if draft {
+        super::draft::wanted_section(&mut t, trip, input, &h);
+        super::draft::maybe_section(&mut t, input, &h);
+    }
+    let dismissed: Vec<&IdeaBrief> = input.ideas.iter().filter(|i| i.status == "dismissed" && mine(i)).collect();
     if !dismissed.is_empty() {
         let names: Vec<String> = dismissed.iter().map(|i| quote(&i.title)).collect();
-        let _ = writeln!(t, "Ideas the traveler turned down: {}", names.join(", "));
+        let _ = writeln!(t, "Ideas the traveler turned down (not these, nor close copies): {}", names.join(", "));
     }
 
     let _ = writeln!(t, "\nThe ask is about: {focus}.");
@@ -252,7 +330,7 @@ pub fn build(input: &Input) -> Context {
             t = replace_caseless(&t, value, ph);
         }
     }
-    Context { text: t, handles, focus, stop, placeholders }
+    Context { text: t, handles, focus, stop, trip_ideas, draft, ideas: input.ideas.to_vec(), placeholders }
 }
 
 /// The day before, the day and the day after.
@@ -291,7 +369,7 @@ fn end(start: jiff::civil::Date, days: usize) -> jiff::civil::Date {
     start.checked_add(jiff::Span::new().days(days.saturating_sub(1) as i64)).unwrap_or(start)
 }
 
-fn day_date(d: jiff::civil::Date) -> String {
+pub(super) fn day_date(d: jiff::civil::Date) -> String {
     d.strftime("%a %Y-%m-%d").to_string()
 }
 
@@ -299,7 +377,7 @@ fn hm(t: jiff::civil::Time) -> String {
     t.strftime("%H:%M").to_string()
 }
 
-fn quote(s: &str) -> String {
+pub(super) fn quote(s: &str) -> String {
     format!("\"{}\"", one_line(s))
 }
 
@@ -341,7 +419,7 @@ fn day_head(trip: &Trip, d: &Day, h: &dyn Fn(Id) -> String) -> String {
 
 /// ` at Name (area, 35.0116, 135.7681)`; coordinates of a stay are rounded
 /// to about a kilometer when the agent may not see addresses.
-fn place_text(p: &PlaceBrief, exact: bool, title: &str) -> String {
+pub(super) fn place_text(p: &PlaceBrief, exact: bool, title: &str) -> String {
     let mut parts = Vec::new();
     if !p.area.trim().is_empty() {
         parts.push(one_line(&p.area));
@@ -428,7 +506,7 @@ fn replace_caseless(hay: &str, needle: &str, with: &str) -> String {
 /// The stop a day or plan belongs to, for asks opened from them.
 pub fn stop_of(trip: &Trip, focus: Focus) -> Option<&Stop> {
     let id = match focus {
-        Focus::Trip | Focus::Route => return None,
+        Focus::Trip | Focus::Route | Focus::Wishlist | Focus::Draft => return None,
         Focus::Stop(s) => Some(s),
         Focus::Day(d) => trip.day(d).and_then(|d| d.stop),
         Focus::Item(i) => trip.item(i).and_then(|i| trip.day(i.day)).and_then(|d| d.stop),

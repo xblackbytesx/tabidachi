@@ -1,5 +1,60 @@
 # Changelog
 
+## 2.2.0 (unreleased)
+
+### Bounds, wishlist, draft
+
+- A Wishlist tab: what you already know about the trip (where it starts
+  and ends, the first and last day, fixed days such as a family visit or
+  tickets for a set day), then ideas for the whole trip, before any stops.
+  Mark each idea Want or Not for us; a map numbers them.
+- Idea cards carry the official page (https only, shown with its site,
+  never opened by the server) and whether tickets or a reservation are
+  needed, with a short note.
+- "Build a draft": an agent proposes the stops, nights and days from the
+  ideas you want, grouped by area. The draft must keep the fixed days and
+  the trip's dates, or it is not saved; ideas it could not fit are listed
+  with a reason. Accepting it makes a fixed stay an "on hold" stay.
+- "Plan it with an agent" asks for the outline: where, where it starts and
+  ends, the dates, must-sees. Trips without stops open on the Wishlist.
+- A trip can end somewhere other than where it starts; Route shows
+  "Ends in" and the distance to it.
+- A start or end town the place search does not find is kept in the
+  brief's notes instead of being dropped.
+- "Put on" offers the day whose plans are nearest the idea, else the least
+  full day, instead of day 1.
+- Idea photos are searched with the area ("Butchart Gardens, British
+  Columbia"), so namesakes elsewhere are found less often.
+
+### Who is going, Maybe
+
+- Must see and Nice to see, apart. Must-sees are firm: agents plan around
+  them. Nice-to-sees are wishes: in when they fit the route and pace, fine
+  to leave out. Both are asked when you start a trip from an outline, are
+  in the brief, show on the Wishlist, and become ideas there when they are
+  not on it yet.
+- Who is going: adults, how many children, and their ages when known
+  ("2 adults and 2 children"). Asked when you start a trip from an
+  outline, shown and edited on the Wishlist, and in the brief.
+- Maybe, between Want and Not for us: liked, but not now. Maybe ideas
+  wait on a folded shelf under the wishlist, where you can still Want
+  them or turn them down.
+- Similar ideas are shown together under the agent's label ("Hikes near
+  Banff") or their kind. After you Want one, the notice offers to put
+  the others of that group on Maybe in one click, with Undo.
+- Agents are told plainly what each choice means: Maybe and Not for us
+  are never read as your taste, and every round of ideas brings new
+  things rather than more of what is already there.
+- Second chances: a draft may use a Maybe idea as a backup on a day with
+  room, marked as such; and a light day shows Maybe ideas close by, with
+  Put on.
+
+### Fixed
+
+- An agent that sent the same changes twice (again after the result, or
+  to a second ask) showed two identical proposal bars; the second is no
+  longer saved, and the agent is told it is already proposed.
+
 ## 2.1.0 (unreleased)
 
 ### Planning from nothing
@@ -20,6 +75,27 @@
 - New route presets in the Ask sheet: "Suggest a route", "Is this route
   realistic?", "Fewer hotel changes", "Fit it into the brief's nights",
   "Add a base for day trips".
+
+### Polish
+
+- The trips page leads with your trips; "New trip" opens both ways to
+  start one in a sheet. A first visit still shows them on the page.
+- The trip head keeps Title and dates, Ask and Share; Download, Print and
+  Delete trip are under More.
+- Share links and new API tokens have a Copy button.
+- A journey's sheet asks its departure once, in the journey.
+- The plan sheet's Ask sits in its head; idea cards say "Put on" once.
+- Proposed day names read "Name this day: Temples, slowly".
+- Interests in Settings are toggle chips; long radio labels wrap beside
+  their radio; side-by-side fields line up; forms keep a readable width.
+- Two agents may no longer share a name.
+- Your own row on People has no role or access buttons.
+- The not-found and other error pages have a heading and the sign-in look.
+- Settings says when place search is off, instead of showing no way to
+  set a home.
+- "Canceled" in American spelling.
+- Fixed: the trips page failed to load (error 500) once you had a trip
+  with no stops yet, such as one started from a brief.
 
 ## 2.0.0 (unreleased)
 

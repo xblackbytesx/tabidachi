@@ -162,6 +162,8 @@ pub struct DayView {
     pub map: Option<MapView>,
     /// Changes an agent proposed for this day (milestone 4); editor only.
     pub ghosts: Vec<super::desk::Ghost>,
+    /// Maybe ideas close by, on a day with room (milestone 7 additions).
+    pub maybe_nearby: Vec<super::desk::Nearby>,
 }
 
 impl DayView {
@@ -237,9 +239,13 @@ pub struct TripView {
     pub proposals: Vec<super::desk::ProposalBar>,
     /// Unselected options of the kept v1 file, offered once as ideas.
     pub v1_options: usize,
-    /// "route" or "days": the tab shown (milestone 5).
+    /// "wishlist", "route" or "days": the tab shown (milestones 5, 7).
     pub tab: &'static str,
     pub route: super::route::RouteView,
+    /// Where the trip starts and ends, its dates and fixed days (milestone 7).
+    pub bounds: super::wishlist::BoundsView,
+    /// The ideas for the whole trip; filled by the desk.
+    pub wishlist: super::wishlist::WishlistView,
 }
 
 impl TripView {
@@ -249,6 +255,14 @@ impl TripView {
 
     pub fn on_route(&self) -> bool {
         self.tab == "route"
+    }
+
+    pub fn on_wishlist(&self) -> bool {
+        self.tab == "wishlist"
+    }
+
+    pub fn on_days(&self) -> bool {
+        self.tab == "days"
     }
 
     /// Open proposals that change the route.
@@ -446,7 +460,7 @@ pub struct Inputs<'a> {
     pub surface: Surface,
 }
 
-fn rgb(accent: &str) -> [u8; 3] {
+pub(super) fn rgb(accent: &str) -> [u8; 3] {
     tabidachi_core::color::parse_hex(accent).unwrap_or([0x5a, 0x63, 0xb8])
 }
 
@@ -511,6 +525,7 @@ fn day_view(x: &Inputs, d: &Day, check_in: Option<&Stop>, check_out: Option<&Sto
         home: d.stop.is_none(),
         map,
         ghosts: Vec::new(),
+        maybe_nearby: Vec::new(),
     }
 }
 
@@ -625,8 +640,10 @@ pub fn build(x: &Inputs) -> TripView {
         rgb(&stops.first().map_or_else(|| accent_at(0).to_string(), |s| s.accent.clone())),
     );
     TripView {
-        tab: if route.is_empty() { "route" } else { "days" },
+        tab: if route.is_empty() { "wishlist" } else { "days" },
         route: route_view,
+        bounds: super::wishlist::bounds(x),
+        wishlist: Default::default(),
         id: t.id,
         title: t.title.clone(),
         version: x.versions.get(&t.id).copied().unwrap_or(0),

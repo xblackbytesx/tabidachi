@@ -9,7 +9,10 @@
 {%- when Sheet::Item with (s) -%}
   <header class="sheet-head">
     <h2 id="sheet-title">{{ s.title }}</h2>
-    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+    <div class="sheet-tools">
+      <a class="icon-button" href="/trips/{{ s.trip }}?ask=item&amp;on={{ s.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=item&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false" aria-label="Ask about this plan" title="Ask about this plan">{% call icons::icon("sparkle") %}{% endcall %}</a>
+      <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+    </div>
   </header>
   <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}" hx-target="#itinerary" hx-swap="outerHTML">
     <input type="hidden" name="v" value="{{ s.version }}">
@@ -20,10 +23,11 @@
       <label class="field">Kind
         <select name="kind">{% for o in s.kinds %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
       </label>
-      <label class="field">{% if s.is_transit %}Leaves{% else %}Starts{% endif %}
+      {#- A journey's start is its first leg's departure, asked there. -#}
+      {% if !s.is_transit %}
+      <label class="field">Starts
         <input type="time" name="start" value="{{ s.start }}">
       </label>
-      {% if !s.is_transit %}
       <label class="field">Ends
         <input type="time" name="end" value="{{ s.end }}">
       </label>
@@ -104,7 +108,6 @@
     {% call places::field(s.place_field) %}{% endcall %}
   </section>
   {% include "_private.html" %}
-  <div class="button-row sheet-section"><a class="quiet-button" href="/trips/{{ s.trip }}?ask=item&amp;on={{ s.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=item&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a></div>
   <section class="sheet-section" aria-labelledby="move-title">
     <h3 id="move-title">Move</h3>
     <form class="inline-form" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}/move" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}/move" hx-target="#itinerary" hx-swap="outerHTML">
@@ -204,7 +207,7 @@
   {% if let Some(url) = s.created %}
   <div class="callout" role="status">
     <p><strong>The link, shown this once.</strong> Copy it now; it cannot be shown again.</p>
-    <p class="copy-line"><code>{{ url }}</code></p>
+    <div class="copy-line"><code id="share-url">{{ url }}</code><button type="button" class="compact" data-copy="#share-url">Copy</button></div>
   </div>
   {% endif %}
   <form class="stacked-form sheet-section" method="post" action="/trips/{{ s.trip }}/share" hx-post="/trips/{{ s.trip }}/share" hx-target="#sheet">
@@ -256,7 +259,7 @@
       <label class="field">Nights
         <input name="nights" type="number" min="1" max="365" value="{{ s.nights }}" inputmode="numeric">
       </label>
-      <label class="field">Up to <span class="hint">optional</span>
+      <label class="field"><span class="field-name">Up to <span class="hint">optional</span></span>
         <input name="nights_max" type="number" min="1" max="365" value="{{ s.nights_max }}" inputmode="numeric">
       </label>
     </div>
@@ -265,17 +268,23 @@
       <input name="when" value="{{ s.when }}" maxlength="200">
     </label>
     <div class="field-row">
-      <label class="field">Adults
-        <input name="adults" type="number" min="0" max="20" value="{{ s.adults }}" inputmode="numeric">
-      </label>
-      <label class="field">Children's ages <span class="hint">optional</span>
-        <input name="children" value="{{ s.children }}" maxlength="60" placeholder="7, 11" inputmode="numeric">
-      </label>
-    </div>
-    <label class="field">Must see <span class="hint">one per line</span>
+            <label class="field">Adults
+              <input name="adults" type="number" min="0" max="20" value="{{ s.adults }}" inputmode="numeric">
+            </label>
+            <label class="field">Children
+              <input name="children" type="number" min="0" max="20" value="{{ s.children }}" inputmode="numeric">
+            </label>
+            <label class="field"><span class="field-name">Ages <span class="hint">optional</span></span>
+              <input name="ages" value="{{ s.ages }}" maxlength="60" placeholder="7, 11" inputmode="numeric">
+            </label>
+          </div>
+    <label class="field"><span class="field-name">Must see <span class="hint">one per line</span></span>
       <textarea name="must_see" rows="3" maxlength="2600">{{ s.must_see }}</textarea>
     </label>
-    <label class="field">Rather not <span class="hint">one per line</span>
+    <label class="field"><span class="field-name">Nice to see <span class="hint">one per line; in when they fit</span></span>
+      <textarea name="nice_to_see" rows="3" maxlength="2600">{{ s.nice_to_see }}</textarea>
+    </label>
+    <label class="field"><span class="field-name">Rather not <span class="hint">one per line</span></span>
       <textarea name="avoid" rows="2" maxlength="2600">{{ s.avoid }}</textarea>
     </label>
     <label class="field">Anything else

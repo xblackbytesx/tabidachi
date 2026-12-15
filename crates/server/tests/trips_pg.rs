@@ -131,7 +131,8 @@ async fn stale_forms_are_refused() {
     let id = trips::create(&db.pool, &s, me, "Japan", None, stop("Tokyo", 2)).await.unwrap();
     let mut conn = db.pool.acquire().await.unwrap();
     let v = trips::versions(&mut conn, id).await.unwrap()[&id];
-    let rename = |t: &str| Op::SetTrip { title: Some(t.into()), start_date: None, brief: None, home: None };
+    let rename =
+        |t: &str| Op::SetTrip { title: Some(t.into()), start_date: None, brief: None, home: None, end_place: None };
     trips::change(&db.pool, &s, me, id, "you", Batch::op(rename("Japan in spring")).expecting(id, v)).await.unwrap();
     // A second tab still showing the old version.
     let err =

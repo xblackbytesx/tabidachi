@@ -43,8 +43,13 @@
 
   {% if t.route.rows.is_empty() %}
   <div class="route-empty">
-    <p>Add the first stop below, or let an agent suggest a route from the brief; you accept each stop or not.</p>
+    {% if t.wishlist.can_draft() %}
+    <p>You want {{ t.wishlist.wanted }} of the ideas on the Wishlist. An agent can draft the route and days from them, keeping your dates and fixed days; you accept it or not.</p>
+    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#sheet" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
+    {% else %}
+    <p>Add the first stop below, or pick ideas on the <a href="/trips/{{ t.id }}?view=wishlist" hx-get="/trips/{{ t.id }}?view=wishlist" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Wishlist</a> first and let an agent draft the route from them. Or let it suggest a route from the brief; you accept each stop or not.</p>
     <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Suggest a route</a>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -115,10 +120,16 @@
     </li>
     {% endif %}
     {% endfor %}
-    {% if !t.route.rows.is_empty() %}
+    {#- The way back only when there is a home: "Home not set" above says the rest. -#}
+    {% if !t.route.rows.is_empty() && !t.route.end.is_empty() %}
+    <li class="route-end">
+      <span class="route-end-icon">{% call icons::icon("pin") %}{% endcall %}</span>
+      <span>Ends in {{ t.route.end }}{% if !t.route.home_legs.1.is_empty() %} <span class="meta">· {{ t.route.home_legs.1 }}</span>{% endif %}</span>
+    </li>
+    {% else if !t.route.rows.is_empty() && !t.route.home.is_empty() %}
     <li class="route-end">
       <span class="route-end-icon">{% call icons::icon("home") %}{% endcall %}</span>
-      <span>{% if t.route.home.is_empty() %}Home{% else %}Back to {{ t.route.home }}{% endif %}{% if !t.route.home_legs.1.is_empty() %} <span class="meta">· {{ t.route.home_legs.1 }}</span>{% endif %}</span>
+      <span>Back to {{ t.route.home }}{% if !t.route.home_legs.1.is_empty() %} <span class="meta">· {{ t.route.home_legs.1 }}</span>{% endif %}</span>
     </li>
     {% endif %}
   </ol>

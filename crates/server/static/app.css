@@ -226,6 +226,8 @@
 
   a { color: inherit; text-decoration-color: var(--line-strong); text-underline-offset: 0.2em; }
   a:hover { text-decoration-color: currentColor; }
+  /* An icon at the start of a link in running text stays on its line. */
+  :where(p, li) > a > .icon:first-child { display: inline-block; vertical-align: -0.3em; margin-inline-end: var(--space-3xs); }
 
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   ::selection { background: color-mix(in oklab, var(--brand) 40%, transparent); }
@@ -461,16 +463,23 @@
   .button-row:has(button) { margin-block: var(--space-3xs); }
 
   /* Forms. */
-  .stacked-form { display: grid; gap: var(--space-s); }
+  /* A readable measure: a form never stretches across a wide screen. */
+  .stacked-form { display: grid; gap: var(--space-s); max-inline-size: 44rem; }
   .field { display: grid; gap: var(--space-3xs); font-weight: var(--weight-medium); }
   .field > input, .field > select { font-weight: var(--weight-regular); }
   .hint { color: var(--text-faint); font-size: var(--step--1); font-weight: var(--weight-regular); margin: 0; }
+  /* A short hint ("optional") rides on its label's line, so fields side by
+     side keep their inputs level. */
+  .field-name .hint { margin-inline-start: var(--space-3xs); }
   .choice-list { display: grid; gap: var(--space-2xs); }
+  /* The radio in its own column, so a long label wraps beside it, and a
+     hint sits under the label. */
   .choice {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-2xs);
+    column-gap: var(--space-2xs);
+    row-gap: var(--space-3xs);
     min-height: var(--tap);
     padding: var(--space-2xs) var(--space-xs);
     border: 1px solid var(--line);
@@ -479,6 +488,27 @@
     transition: border-color var(--duration-quick) var(--ease-standard), background-color var(--duration-quick) var(--ease-standard);
   }
   .choice:hover { border-color: var(--line-strong); }
+  .choice > .hint { grid-column: 2; }
+  /* Checkboxes as pills that wrap: many short options in little room. The
+     box stays in the form and focusable; the pill shows its state. */
+  .toggle-chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+  .toggle-chips > legend { inline-size: 100%; margin-block-end: var(--space-2xs); }
+  .toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: var(--space-3xs) var(--space-s);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-round);
+    cursor: pointer;
+    font-weight: var(--weight-medium);
+  }
+  .toggle > input { position: absolute; opacity: 0; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; cursor: pointer; }
+  .toggle:hover { border-color: var(--text-muted); }
+  .toggle:has(input:checked) { border-color: var(--brand); background: color-mix(in oklab, var(--brand) 16%, transparent); color: var(--text); }
+  .toggle:has(input:checked)::before { content: "✓"; margin-inline-end: var(--space-3xs); color: var(--brand); }
+  .toggle:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
   .choice:has(input:checked) { border-color: var(--brand); background: color-mix(in oklab, var(--brand) 12%, transparent); }
 
   /* Notices: a saved change, a refused action. */
@@ -506,8 +536,10 @@
   @media (min-width: 48rem) {
     #flash { inset-block-end: var(--space-m); inset-inline-start: calc(var(--nav-width) + var(--space-s)); }
   }
-  #flash .notice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); margin: 0; background: var(--surface-raised); }
-  #flash .notice .quiet-button { flex: none; white-space: nowrap; min-height: auto; padding-block: var(--space-3xs); color: var(--brand); }
+  /* A longer action ("Put the other 3 ... on Maybe") takes its own line
+     instead of squeezing the message. */
+  #flash .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-s); margin: 0; background: var(--surface-raised); }
+  #flash .notice .quiet-button { flex: 0 1 auto; min-height: auto; padding-block: var(--space-3xs); color: var(--brand); text-align: start; }
   @keyframes toast-in {
     from { opacity: 0; translate: 0 1rem; }
   }
@@ -533,6 +565,8 @@
   .panel > h2 { font-size: var(--step-1); }
   .panel > h3 { font-size: var(--step-0); margin-block-start: var(--space-l); color: var(--text-muted); }
   .panel.flush { padding: 0; overflow: hidden; }
+  /* Panels one after another (outside a grid, which has its own gap). */
+  :not(.panel-grid) > .panel + .panel { margin-block-start: var(--space-l); }
   .panel.flush > .panel-heading { padding: var(--space-m) var(--space-m) var(--space-2xs); }
   .panel-heading { display: flex; align-items: baseline; gap: var(--space-2xs); }
   .count { color: var(--text-faint); font-size: var(--step--1); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
@@ -817,6 +851,13 @@
   }
   .start-nights, .start-date { min-inline-size: 0; }
   .start-trip > .hint { margin-block-start: var(--space-xs); }
+  /* Once there are trips: a short head with New trip, the forms in a sheet. */
+  .trips-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-s); }
+  .trips-header h1 { margin: 0; }
+  .sheet .start-trip { padding: 0; border: 0; border-radius: 0; background: none; margin: 0; }
+  .sheet .start-trip + .start-trip { padding-block-start: var(--space-m); border-block-start: 1px solid var(--line); }
+  .sheet .start-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+  .sheet .start-place { grid-column: 1 / -1; }
   .trip-group { margin-block-end: var(--space-xl); }
   .trip-group > h2 { font-size: var(--step-1); color: var(--text-muted); }
   .trip-card-link { display: block; color: inherit; text-decoration: none; }
@@ -849,8 +890,16 @@
     inline-size: min(26rem, calc(100vw - 2 * var(--space-s)));
     animation: pop-in var(--duration-quick) var(--ease-standard) both;
   }
-  .trip-edit, .trip-export { flex: 0 1 auto; }
-  .field-row { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+  .trip-edit, .trip-more { flex: 0 1 auto; }
+  /* An open editor or menu takes its own line, so it stays inside the head
+     on a phone instead of running past its edge. */
+  .trip-actions > details[open] { flex-basis: 100%; }
+  .trip-actions > details[open] > .edit-form { inline-size: min(26rem, 100%); }
+  /* More: the download, print and delete, apart from the everyday actions. */
+  .trip-menu { display: grid; gap: var(--space-xs); justify-items: start; }
+  .trip-menu > * + * { inline-size: 100%; padding-block-start: var(--space-xs); border-block-start: 1px solid var(--line); }
+  .danger-text { color: var(--danger); }
+  .field-row { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); align-items: end; }
   /* Controls keep an intrinsic width (time pickers most); let them shrink. */
   .field > input, .field > select, .field > textarea { min-inline-size: 0; }
   .field-wide { grid-column: span 2; }
@@ -860,6 +909,8 @@
   .inline-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs); }
   .inline-form > .field { flex: 1 1 9rem; }
   .inline-form > .field-wide { flex: 3 1 12rem; }
+  /* Wide enough for "Flight or train number"; it wraps above the value on a phone. */
+  .inline-form > .private-kind { flex-basis: 13rem; }
 
   /* The route: each stop in its color, in order. */
   .itinerary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-l); }
@@ -955,7 +1006,8 @@
   }
   .day { scroll-margin-block-start: var(--space-m); transition: border-color var(--duration-quick) var(--ease-standard), background-color var(--duration-quick) var(--ease-standard); }
   .day-head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-xs); }
-  .day-titles { min-inline-size: 0; }
+  /* The titles take the room, so the two icon buttons sit together. */
+  .day-titles { flex: 1; min-inline-size: 0; }
   .day-label { margin: 0; color: var(--accent-ink); font-weight: var(--weight-bold); }
   .day-notes { margin: var(--space-3xs) 0 0; color: var(--text-muted); white-space: pre-line; }
   .day-edit { position: relative; flex: none; }
@@ -1014,6 +1066,7 @@
   }
   .sheet-head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-s); }
   .sheet-head h2 { font-size: var(--step-2); overflow-wrap: anywhere; margin: 0; }
+  .sheet-tools { display: flex; flex: none; gap: var(--space-3xs); }
   .sheet-section { display: grid; gap: var(--space-xs); padding-block-start: var(--space-m); border-block-start: 1px solid var(--line); }
   .sheet-section h3 { display: flex; align-items: center; gap: var(--space-2xs); font-size: var(--step-0); margin: 0; }
   .sheet-section > .hint { margin: 0; }
@@ -1360,11 +1413,87 @@
   .idea-body { padding-block-start: var(--space-xs); }
   .idea-photo + .idea-body { padding-block-start: 0; }
   .idea-actions { padding-block-end: var(--space-s); }
+  .idea-actions .inline-form > select { flex: 1 1 8rem; min-inline-size: 0; }
   .idea-body > p, .idea-actions form { margin: 0; }
   .idea-title { font-weight: var(--weight-bold); font-size: var(--step-0); overflow-wrap: anywhere; }
   .idea-why { overflow-wrap: anywhere; }
   .idea-place { display: flex; align-items: center; gap: var(--space-3xs); }
   .idea-place > svg { flex: none; }
+  .idea-body a .icon { display: inline-block; vertical-align: -0.25em; margin-inline-end: var(--space-3xs); }
+  /* Tickets needed stands out; a wanted idea says so in the brand color. */
+  .chip-tickets { color: var(--warning); background: color-mix(in oklab, var(--warning) 12%, var(--surface)); }
+  .chip-wanted { color: var(--brand); background: color-mix(in oklab, var(--brand) 12%, var(--surface)); }
+
+  /* The Wishlist tab (milestone 7): bounds, ideas for the whole trip, map. */
+  .wishlist { display: grid; gap: var(--space-s); min-inline-size: 0; }
+  /* Wishlist cards are read side by side with the map: a little wider. */
+  .wish-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+  /* Similar ideas under one heading; its count quiet beside it. */
+  .wish-group { margin: var(--space-xs) 0 0; font-size: var(--step-0); }
+  /* Maybe (milestone 7 additions): folded under the list, compact rows. */
+  .maybe-shelf {
+    padding: var(--space-2xs) var(--space-s);
+    border-radius: var(--radius-l);
+    border: 1px dashed var(--line);
+  }
+  .maybe-shelf > .hint { margin: var(--space-2xs) 0; }
+  .maybe-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+  .maybe-list > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--space-2xs);
+    padding-block-start: var(--space-xs);
+    border-block-start: 1px solid var(--line);
+  }
+  .maybe-list > li > div:first-child { flex: 1 1 16rem; min-inline-size: 0; }
+  .maybe-list p { margin: 0; }
+  .maybe-list form { margin: 0; }
+  /* A day with room: Maybe ideas close by, each with Put on. */
+  .maybe-nearby {
+    padding: var(--space-2xs) var(--space-xs);
+    border-radius: var(--radius-m);
+    border: 1px dashed var(--line);
+  }
+  .maybe-nearby > p { margin: 0; }
+  .maybe-nearby ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs); }
+  .maybe-nearby li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs); }
+  .maybe-nearby form { margin: 0; }
+  .bounds {
+    display: grid;
+    gap: var(--space-xs);
+    padding: var(--space-s);
+    border-radius: var(--radius-l);
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .bounds > h3 { margin: 0; font-size: var(--step-0); }
+  .bounds-list { display: grid; gap: var(--space-2xs); margin: 0; }
+  .bounds-list > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--space-2xs); align-items: baseline; }
+  .bounds-list dt { color: var(--text-muted); font-size: var(--step--1); font-weight: var(--weight-medium); }
+  .bounds-list dd { margin: 0; overflow-wrap: anywhere; }
+  .fixed-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs); }
+  .fixed-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2xs); }
+  .fixed-list form { margin: 0; }
+  .bounds-edit { display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-3xs); }
+  .bounds-edit > details[open] { flex-basis: 100%; }
+  .bounds-edit .hint { margin: var(--space-2xs) 0; }
+  .wish-number {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: 1.6rem;
+    block-size: 1.6rem;
+    padding-inline: var(--space-3xs);
+    border-radius: var(--radius-round);
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    font-size: var(--step--1);
+    font-weight: var(--weight-bold);
+  }
+  /* The plan-it form on the start panel: more fields than "Start a trip". */
+  .plan-form { margin-block-start: var(--space-xs); }
+  .plan-more > summary { justify-self: start; }
 
   /* What it was sent: the transcript, as text. */
   .sent { display: grid; gap: var(--space-m); margin: 0 0 var(--space-l); padding: 0; list-style: none; }
@@ -1505,7 +1634,7 @@
     .side-nav, .tab-bar, .trip-actions, details.edit, .add-stop,
     .quick-add, .sheet-host, #flash, .tz-suggest, .stop-passing, .icon-button,
     .ideas, .ghosts, .proposal, .stop-tools, .view-tabs, .route-tools, .route-more,
-    .route-head .button-row, .nights-step .icon-button, .route-mark, .route-ghost {
+    .route-head .button-row, .nights-step .icon-button, .route-mark, .route-ghost, .wishlist {
       display: none !important;
     }
 

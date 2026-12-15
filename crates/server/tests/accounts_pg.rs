@@ -57,7 +57,11 @@ async fn sign_in_out_and_the_pages() {
     assert!(get(&app, "/", Some(&s)).await.body.contains("Where to next?"));
 
     assert_eq!(get(&app, "/healthz", None).await.body, "ok");
-    assert_eq!(get(&app, "/nowhere", Some(&s)).await.status, StatusCode::NOT_FOUND);
+    let gone = get(&app, "/nowhere", Some(&s)).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    let trip = get(&app, "/trips/00000000-0000-0000-0000-000000000000", Some(&s)).await;
+    assert_eq!(trip.status, StatusCode::NOT_FOUND);
+    assert!(trip.body.contains("<h1 id=\"error-title\">Nothing here</h1>"), "{}", trip.body);
     assert_eq!(get(&app, "/static/app.css", None).await.status, StatusCode::OK);
 
     let r = post(&app, "/logout", &[], Some(&s), false).await;
