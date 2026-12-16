@@ -118,6 +118,7 @@
     --nav-width: 15.5rem;
     --tab-height: 3.75rem;
     --content-max: 76rem;
+    --desk-width: 26rem;
     --tap: 2.75rem;
 
     color-scheme: dark;
@@ -1036,7 +1037,7 @@
   /* The sheet: a plan's or a stay's details. Right side on a computer,
      bottom sheet on a phone. Not modal: the itinerary stays usable. */
   .sheet-host:empty { display: none; }
-  .sheet {
+  .sheet, .desk {
     position: fixed;
     z-index: 20;
     inset: auto 0 0 0;
@@ -1055,7 +1056,7 @@
     animation: sheet-up var(--duration-moderate) var(--ease-standard) both;
   }
   @media (min-width: 48rem) {
-    .sheet {
+    .sheet, .desk {
       inset: var(--space-s) var(--space-s) var(--space-s) auto;
       inline-size: min(30rem, calc(100vw - var(--nav-width) - 2 * var(--space-s)));
       max-block-size: none;
@@ -1064,6 +1065,76 @@
       animation-name: sheet-in;
     }
   }
+  /* The trip page: the trip, and the agent column beside it from 72rem
+     (AGENTS.md, "Trip layout plan"). Narrower, the agent panel is the
+     overlay above, shown only when asked for. */
+  .page > .trip-layout { max-inline-size: calc(var(--content-max) + var(--desk-width) + var(--space-l)); }
+  .trip-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-l); align-items: start; }
+  .trip-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-l); min-inline-size: 0; }
+  .trip-main > * { margin: 0; }
+  .desk-host { display: contents; }
+  .desk-rail, .desk-fold { display: none; }
+  .desk[data-resting] { display: none; }
+  /* Its content never widens it: long presets and runs wrap. */
+  .desk { grid-template-columns: minmax(0, 1fr); }
+  .desk .ask-presets .chip { white-space: normal; }
+  .desk-open { position: relative; }
+  .desk-dot {
+    position: absolute;
+    inset-block-start: 0.35rem;
+    inset-inline-end: 0.35rem;
+    inline-size: 0.6rem;
+    block-size: 0.6rem;
+    border-radius: var(--radius-round);
+    background: var(--sunrise);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .desk-fold { margin: 0; }
+  @media (min-width: 72rem) {
+    .trip-layout:has(> .desk-host) { grid-template-columns: minmax(0, 1fr) var(--desk-width); }
+    .trip-layout:has(> .desk-host[data-desk="folded"]) { grid-template-columns: minmax(0, 1fr) 3rem; }
+    .desk-host {
+      display: block;
+      position: sticky;
+      inset-block-start: 0;
+      max-block-size: calc(100dvh - 2 * var(--space-m));
+    }
+    .desk-host[data-desk="open"] .desk,
+    .desk-host[data-desk="open"] .desk[data-resting] {
+      display: grid;
+      position: static;
+      inset: auto;
+      inline-size: auto;
+      max-block-size: calc(100dvh - 2 * var(--space-m));
+      box-shadow: none;
+      border-color: var(--line);
+      animation: none;
+    }
+    .desk-host[data-desk="folded"] .desk { display: none; }
+    .desk-host[data-desk="folded"] .desk-rail {
+      display: grid;
+      justify-items: center;
+      padding-block: var(--space-2xs);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-round);
+      background: var(--surface);
+    }
+    .desk-rail form { margin: 0; }
+    .desk-fold { display: block; }
+    .desk-close { display: none; }
+  }
+  /* Centered: one readable column, days one under another. */
+  .trip-layout[data-width="centered"] .trip-main { inline-size: 100%; max-inline-size: 48rem; margin-inline: auto; }
+  .trip-layout[data-width="centered"] .days { grid-template-columns: minmax(0, 1fr); }
+  .view-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+  .width-toggle { display: none; margin: 0; }
+  @media (min-width: 56rem) { .width-toggle { display: block; } }
+  .trip-layout[data-width="centered"] .width-centered,
+  .trip-layout[data-width="full"] .width-full { display: none; }
+  /* Preview: the trip as it stands, a slim bar above. */
+  .preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+  .preview-bar .meta { flex: 1 1 14rem; }
+
   .sheet-head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-s); }
   .sheet-head h2 { font-size: var(--step-2); overflow-wrap: anywhere; margin: 0; }
   .sheet-tools { display: flex; flex: none; gap: var(--space-3xs); }
@@ -1259,6 +1330,17 @@
   .run-question { display: grid; gap: var(--space-2xs); padding-block-start: var(--space-xs); border-block-start: 1px dashed var(--line-strong); }
   .run-question > p { margin: 0; }
   .run-question form { margin: 0; }
+  /* Stuck asks: the progress line, Hermes's word, the ask in the way, and
+     what Hermes still runs when it is full. */
+  .run-working, .run-remote { overflow-wrap: anywhere; }
+  .run-remote { color: var(--text); }
+  .run-blocked { display: grid; gap: var(--space-2xs); }
+  .run-blocked > p { margin: 0; overflow-wrap: anywhere; }
+  .run-blocked form { margin: 0; }
+  .held-runs { display: grid; gap: var(--space-2xs); }
+  .held-runs > .hint { margin: 0; }
+  .held-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
+  .held-run form { margin: 0; }
 
   /* A change proposal waiting above the itinerary. */
   .proposal {
@@ -1632,7 +1714,7 @@
     .page { animation: none; padding: 0; max-inline-size: none; }
 
     .side-nav, .tab-bar, .trip-actions, details.edit, .add-stop,
-    .quick-add, .sheet-host, #flash, .tz-suggest, .stop-passing, .icon-button,
+    .quick-add, .sheet-host, .desk-host, .preview-bar, .view-bar, #flash, .tz-suggest, .stop-passing, .icon-button,
     .ideas, .ghosts, .proposal, .stop-tools, .view-tabs, .route-tools, .route-more,
     .route-head .button-row, .nights-step .icon-button, .route-mark, .route-ghost, .wishlist {
       display: none !important;

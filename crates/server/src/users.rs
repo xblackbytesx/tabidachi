@@ -89,6 +89,10 @@ pub struct Account {
     pub role: Role,
     pub tz: clock::Tz,
     pub theme: Theme,
+    /// Trips: the agent column open (else folded to a rail).
+    pub desk_open: bool,
+    /// Trips: `centered` (one column of days) or `full`.
+    pub trip_width: String,
 }
 
 impl Account {
@@ -106,21 +110,24 @@ pub async fn by_session(pool: &PgPool, token: &str) -> Result<Option<Account>, s
     if !is_shaped(token, SESSION_PREFIX) {
         return Ok(None);
     }
-    let row: Option<(Uuid, String, String, String, String, String)> = sqlx::query_as(
-        "SELECT u.id, u.email, u.display_name, u.role, u.tz, u.theme
+    type Row = (Uuid, String, String, String, String, String, bool, String);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT u.id, u.email, u.display_name, u.role, u.tz, u.theme, u.desk_open, u.trip_width
            FROM web_sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_sha256 = $1 AND s.expires_at > now() AND u.disabled_at IS NULL",
     )
     .bind(auth::secret_hash(token))
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|(id, email, name, role, tz, theme)| Account {
+    Ok(row.map(|(id, email, name, role, tz, theme, desk_open, trip_width)| Account {
         id,
         email,
         name,
         role: Role::parse(&role),
         tz: clock::zone_or_utc(&tz),
         theme: Theme::parse(&theme),
+        desk_open,
+        trip_width,
     }))
 }
 

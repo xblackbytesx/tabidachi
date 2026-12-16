@@ -1,10 +1,37 @@
 {#- The agent panel inside the sheet. Expects `s` (AskSheet). -#}
   <header class="sheet-head">
-    <h2 id="sheet-title">Ask about {{ s.about }}</h2>
-    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+    <h2 id="desk-title">Ask about {{ s.about }}</h2>
+    <form class="desk-fold" method="post" action="/trips/{{ s.trip }}/desk" hx-post="/trips/{{ s.trip }}/desk" hx-target="#desk" hx-swap="outerHTML">
+      <input type="hidden" name="open" value="0">
+      <button type="submit" class="icon-button" aria-label="Fold the agent column" title="Fold the agent column">{% call icons::icon("close") %}{% endcall %}</button>
+    </form>
+    <a class="icon-button desk-close" href="/trips/{{ s.trip }}" data-close-desk aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
   </header>
+  {% if let Some(b) = s.blocked %}
+  <div class="notice notice-error run-blocked sheet-section" role="alert">
+    <p><strong>An agent is already working on this trip</strong>, on {{ b.place }}: “{{ b.run.ask }}” ({{ b.run.agent }}, {{ b.run.when }}).</p>
+    {% if !b.run.working.is_empty() %}<p class="meta">{{ b.run.working }}</p>{% endif %}
+    {% if !b.run.remote.is_empty() %}<p class="meta">{{ b.run.remote }}</p>{% endif %}
+    <p class="meta">There is no time limit, so a slow agent is fine. If it looks stuck, stop it. Nothing waits in line.</p>
+    <div class="button-row">
+      <form method="post" action="/trips/{{ s.trip }}/runs/{{ b.run.id }}/stop-and-ask" hx-post="/trips/{{ s.trip }}/runs/{{ b.run.id }}/stop-and-ask" hx-target="#desk" hx-swap="outerHTML">
+        <input type="hidden" name="focus" value="{{ s.focus }}">
+        {% if let Some(on) = s.on %}<input type="hidden" name="on" value="{{ on }}">{% endif %}
+        {% for o in s.agents %}{% if o.selected %}<input type="hidden" name="agent" value="{{ o.id }}">{% endif %}{% endfor %}
+        <input type="hidden" name="words" value="{{ s.words }}">
+        <button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Stop it and send mine</button>
+      </form>
+      <form method="post" action="/trips/{{ s.trip }}/runs/{{ b.run.id }}/stop" hx-post="/trips/{{ s.trip }}/runs/{{ b.run.id }}/stop" hx-target="#desk" hx-swap="outerHTML">
+        <input type="hidden" name="focus" value="{{ s.focus }}">
+        {% if let Some(on) = s.on %}<input type="hidden" name="on" value="{{ on }}">{% endif %}
+        <button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Stop it</button>
+      </form>
+      <a class="quiet-button" href="{{ b.run.panel }}" hx-get="{{ b.run.panel }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("eye") %}{% endcall %}Open it</a>
+    </div>
+  </div>
+  {% endif %}
   {% if let Some(a) = s.agent %}
-  <form class="stacked-form sheet-section ask-form" method="post" action="/trips/{{ s.trip }}/ask" hx-post="/trips/{{ s.trip }}/ask" hx-target="#sheet">
+  <form class="stacked-form sheet-section ask-form" method="post" action="/trips/{{ s.trip }}/ask" hx-post="/trips/{{ s.trip }}/ask" hx-target="#desk" hx-swap="outerHTML">
     <input type="hidden" name="focus" value="{{ s.focus }}">
     {% if let Some(on) = s.on %}<input type="hidden" name="on" value="{{ on }}">{% endif %}
     {% if s.agents.len() > 1 %}
@@ -17,7 +44,7 @@
       {% for p in s.presets %}<button type="button" class="chip chip-idea" data-fill="ask-words-{{ s.trip }}" data-text="{{ p }}">{{ p }}</button>{% endfor %}
     </div>
     <label class="field">What would you like?
-      <textarea name="words" id="ask-words-{{ s.trip }}" rows="3" maxlength="1000" required placeholder="{% if let Some(p) = s.presets.first() %}{{ p }}{% endif %}"></textarea>
+      <textarea name="words" id="ask-words-{{ s.trip }}" rows="3" maxlength="1000" required placeholder="{% if let Some(p) = s.presets.first() %}{{ p }}{% endif %}">{{ s.words }}</textarea>
     </label>
     <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("sparkle") %}{% endcall %}Ask</button></div>
     <p class="hint">{{ a.warning }}</p>
@@ -29,12 +56,23 @@
   </div>
   {% endif %}
   {% if let Some(r) = s.run %}{% include "_run.html" %}{% endif %}
+  {% if let Some(list) = s.held %}
+  <section class="sheet-section held-runs" aria-labelledby="held-runs">
+    <h3 id="held-runs">What Hermes still runs for you</h3>
+    {% if list.is_empty() %}
+    <p class="hint">None of the asks Hermes runs now came from Tabidachi. Wait for them, or end them in Hermes.</p>
+    {% else %}
+    <ul class="rows">{% for h in list %}{% let stopped = false %}{% include "_held.html" %}{% endfor %}</ul>
+    <p class="hint">Stop the ones you no longer need, then ask again. Runs started outside Tabidachi do not show here; Hermes cannot list them.</p>
+    {% endif %}
+  </section>
+  {% endif %}
   {% if !s.earlier.is_empty() %}
   <section class="sheet-section" aria-labelledby="earlier-asks">
     <h3 id="earlier-asks">Earlier asks</h3>
     <ul class="rows">
       {% for e in s.earlier %}
-      <li class="row"><div class="row-main"><a class="row-title" href="/trips/{{ s.trip }}?ask={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-get="/trips/{{ s.trip }}/ask?focus={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-target="#sheet" hx-push-url="false">{{ e.ask }}</a><span class="meta">{{ e.agent }} · {{ e.when }} · {{ e.status_label }}</span></div></li>
+      <li class="row"><div class="row-main"><a class="row-title" href="/trips/{{ s.trip }}?ask={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-get="/trips/{{ s.trip }}/ask?focus={{ s.focus }}{% if let Some(on) = s.on %}&amp;on={{ on }}{% endif %}&amp;run={{ e.id }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{{ e.ask }}</a><span class="meta">{{ e.agent }} · {{ e.when }} · {{ e.status_label }}</span></div></li>
       {% endfor %}
     </ul>
   </section>

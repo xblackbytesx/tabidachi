@@ -61,6 +61,13 @@ async fn main() -> Result<()> {
                     }
                 }
             });
+            // Asks a restart left behind: Hermes runs are followed again.
+            let st = state.clone();
+            tokio::spawn(async move {
+                if let Err(e) = tabidachi_server::desk::run::settle_all(&st).await {
+                    tracing::warn!(error = %e, "settling asks left by a restart failed");
+                }
+            });
             let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
             tracing::info!(bind = %cfg.bind, "listening");
             axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>())

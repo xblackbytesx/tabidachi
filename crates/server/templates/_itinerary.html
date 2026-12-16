@@ -5,11 +5,18 @@
     `t` and `oob` (true when swapped out of band). -#}
 <div id="itinerary" class="itinerary" data-trip="{{ t.id }}" data-tab="{{ t.tab }}" hx-headers='{"tabidachi-tab": "{{ t.tab }}"}'{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
   {% if t.editable %}
+  <div class="view-bar">
   <nav class="view-tabs" aria-label="Views of the trip">
-    <a class="view-tab" href="/trips/{{ t.id }}?view=wishlist" hx-get="/trips/{{ t.id }}?view=wishlist" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_wishlist() %} aria-current="page"{% endif %}>{% call icons::icon("sparkle") %}{% endcall %}Wishlist</a>
-    <a class="view-tab" href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_route() %} aria-current="page"{% endif %}>{% call icons::icon("route") %}{% endcall %}Route</a>
-    <a class="view-tab" href="/trips/{{ t.id }}?view=days" hx-get="/trips/{{ t.id }}?view=days" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_days() %} aria-current="page"{% endif %}>{% call icons::icon("calendar") %}{% endcall %}Days</a>
+    <a class="view-tab" href="/trips/{{ t.id }}?view=wishlist" hx-get="/trips/{{ t.id }}?view=wishlist" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_wishlist() %} aria-current="page"{% endif %}>{% call icons::icon("sparkle") %}{% endcall %}Wishlist</a>
+    <a class="view-tab" href="/trips/{{ t.id }}?view=route" hx-get="/trips/{{ t.id }}?view=route" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_route() %} aria-current="page"{% endif %}>{% call icons::icon("route") %}{% endcall %}Route</a>
+    <a class="view-tab" href="/trips/{{ t.id }}?view=days" hx-get="/trips/{{ t.id }}?view=days" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true"{% if t.on_days() %} aria-current="page"{% endif %}>{% call icons::icon("calendar") %}{% endcall %}Days</a>
   </nav>
+  <form class="width-toggle" method="post" action="/trips/{{ t.id }}/layout">
+    <input type="hidden" name="view" value="{{ t.tab }}">
+    <button type="submit" name="width" value="centered" class="quiet-button width-centered" title="Days one under another">Centered</button>
+    <button type="submit" name="width" value="full" class="quiet-button width-full" title="Use the whole width">Full width</button>
+  </form>
+  </div>
   {% endif %}
   {% if t.editable && t.on_wishlist() %}
   {% include "_wishlist.html" %}
@@ -116,7 +123,7 @@
       {% endif %}{% endif %}
       {% if t.editable %}
       <div class="stop-tools">
-      <a class="quiet-button" href="/trips/{{ t.id }}?ask=stop&amp;on={{ s.id }}" hx-get="/trips/{{ t.id }}/ask?focus=stop&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
+      <a class="quiet-button" href="/trips/{{ t.id }}?ask=stop&amp;on={{ s.id }}" hx-get="/trips/{{ t.id }}/ask?focus=stop&amp;on={{ s.id }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
       <details class="edit stop-edit">
         <summary class="quiet-button">{% call icons::icon("settings") %}{% endcall %}Stop</summary>
         <div class="button-row">

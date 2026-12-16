@@ -2,11 +2,16 @@
 {%- import "_icons.html" as icons -%}
 {% block title %}{{ t.title }} · Tabidachi{% endblock %}
 {% block content %}
+<div class="trip-layout" data-width="{{ width }}">
+  <div class="trip-main">
 {% include "_head.html" %}
 
 {% include "_itinerary.html" %}
 
 {% include "_phrasebooks.html" %}
+  </div>
+  {% if let Some(d) = desk %}{% include "_desk.html" %}{% endif %}
+</div>
 
 <div id="sheet" class="sheet-host">{% include "_sheet.html" %}</div>
 <datalist id="zones">{% for z in zones %}<option value="{{ z }}"></option>{% endfor %}</datalist>

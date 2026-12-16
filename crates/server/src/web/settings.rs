@@ -34,6 +34,9 @@ struct SettingsPage {
     tz: String,
     zones: Vec<String>,
     themes: Vec<ThemeChoice>,
+    /// Trips: the agent column open, and the itinerary width.
+    desk_open: bool,
+    full_width: bool,
     notice: Option<&'static str>,
     tokens: Vec<TokenRow>,
     /// A token just made, shown this once.
@@ -109,6 +112,8 @@ async fn render_with(
             .iter()
             .map(|t| ThemeChoice { value: t.as_str(), label: t.label(), checked: *t == a.theme })
             .collect(),
+        desk_open: a.desk_open,
+        full_width: a.trip_width == "full",
         notice,
         tokens,
         created,
@@ -246,6 +251,27 @@ pub async fn save_theme(State(st): State<AppState>, user: WebUser, Form(f): Form
     sqlx::query("UPDATE users SET theme = $2 WHERE id = $1")
         .bind(user.account.id)
         .bind(theme.as_str())
+        .execute(&st.pool)
+        .await?;
+    Ok(Redirect::to("/settings?saved=theme").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct LayoutForm {
+    desk: String,
+    width: String,
+}
+
+/// Trips: the agent column open or folded, centered or full.
+pub async fn save_layout(State(st): State<AppState>, user: WebUser, Form(f): Form<LayoutForm>) -> Page {
+    let width = match f.width.as_str() {
+        "centered" | "full" => f.width.as_str(),
+        _ => return Err(Error::bad("Pick centered or full width.")),
+    };
+    sqlx::query("UPDATE users SET desk_open = $2, trip_width = $3 WHERE id = $1")
+        .bind(user.account.id)
+        .bind(f.desk == "open")
+        .bind(width)
         .execute(&st.pool)
         .await?;
     Ok(Redirect::to("/settings?saved=theme").into_response())

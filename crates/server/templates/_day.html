@@ -9,7 +9,7 @@
       {% if !d.notes.is_empty() %}<p class="day-notes">{{ d.notes }}</p>{% endif %}
     </div>
     {% if t.editable %}
-    <a class="icon-button" href="/trips/{{ t.id }}?ask=day&amp;on={{ d.id }}" hx-get="/trips/{{ t.id }}/ask?focus=day&amp;on={{ d.id }}" hx-target="#sheet" hx-push-url="false" aria-label="Ask about day {{ d.number }}" title="Ask about this day">{% call icons::icon("sparkle") %}{% endcall %}</a>
+    <a class="icon-button" href="/trips/{{ t.id }}?ask=day&amp;on={{ d.id }}" hx-get="/trips/{{ t.id }}/ask?focus=day&amp;on={{ d.id }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false" aria-label="Ask about day {{ d.number }}" title="Ask about this day">{% call icons::icon("sparkle") %}{% endcall %}</a>
     <details class="edit day-edit">
       <summary class="icon-button" aria-label="Name and notes for day {{ d.number }}" title="Name and notes">{% call icons::icon("edit") %}{% endcall %}</summary>
       <form class="stacked-form edit-form" method="post" action="/trips/{{ t.id }}/days/{{ d.id }}" hx-post="/trips/{{ t.id }}/days/{{ d.id }}" hx-target="#itinerary" hx-swap="outerHTML">

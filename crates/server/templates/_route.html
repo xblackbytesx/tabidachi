@@ -26,7 +26,7 @@
     </div>
     <div class="button-row">
       <a class="quiet-button" href="/trips/{{ t.id }}?view=route&amp;brief=1" hx-get="/trips/{{ t.id }}/brief" hx-target="#sheet" hx-push-url="false">{% call icons::icon("edit") %}{% endcall %}{% if t.route.has_brief() %}The brief{% else %}Write a brief{% endif %}</a>
-      <a class="quiet-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask about the route</a>
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask about the route</a>
     </div>
   </header>
 
@@ -45,10 +45,10 @@
   <div class="route-empty">
     {% if t.wishlist.can_draft() %}
     <p>You want {{ t.wishlist.wanted }} of the ideas on the Wishlist. An agent can draft the route and days from them, keeping your dates and fixed days; you accept it or not.</p>
-    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#sheet" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
+    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
     {% else %}
     <p>Add the first stop below, or pick ideas on the <a href="/trips/{{ t.id }}?view=wishlist" hx-get="/trips/{{ t.id }}?view=wishlist" hx-select="#itinerary" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Wishlist</a> first and let an agent draft the route from them. Or let it suggest a route from the brief; you accept each stop or not.</p>
-    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Suggest a route</a>
+    <a class="primary-button" href="/trips/{{ t.id }}?view=route&amp;ask=route" hx-get="/trips/{{ t.id }}/ask?focus=route" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Suggest a route</a>
     {% endif %}
   </div>
   {% endif %}

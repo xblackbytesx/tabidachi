@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{%- import "_icons.html" as icons -%}
+{% block title %}{{ t.title }} · Preview · Tabidachi{% endblock %}
+{% block theme %}{% if let Some(th) = theme %} data-theme="{{ th }}"{% endif %}{% endblock %}
+{% block main_class %}page share-page preview-page{% endblock %}
+{% block bare %}
+<div class="trip-layout" data-width="{{ width }}">
+  <div class="trip-main">
+<nav class="preview-bar" aria-label="Preview">
+  <a class="quiet-button" href="/trips/{{ t.id }}">{% call icons::icon("edit") %}{% endcall %}Back to the trip</a>
+  <span class="meta">Preview: the trip as it stands, without ideas or suggestions.</span>
+</nav>
+{% include "_head.html" %}
+
+{% include "_itinerary.html" %}
+
+{% include "_phrasebooks.html" %}
+  </div>
+</div>
+{% endblock %}

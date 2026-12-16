@@ -15,11 +15,21 @@ use super::{JsonBody, sse};
 pub struct Waits {
     pub first_byte: Duration,
     pub between: Duration,
+    /// Hermes: how long without an event before Tabidachi asks Hermes how
+    /// the run is. Never a deadline.
+    pub status_every: Duration,
+    /// Hermes: the pause before following a run again on a new connection.
+    pub reconnect: Duration,
 }
 
 impl Default for Waits {
     fn default() -> Self {
-        Waits { first_byte: Duration::from_secs(300), between: Duration::from_secs(60) }
+        Waits {
+            first_byte: Duration::from_secs(300),
+            between: Duration::from_secs(60),
+            status_every: Duration::from_secs(60),
+            reconnect: Duration::from_secs(10),
+        }
     }
 }
 

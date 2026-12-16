@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::{Router, routing};
 use common::{Db, get, post, post_on, send};
 use serde_json::{Value, json};
 use tabidachi_server::auth::Role;
+use tabidachi_server::desk::openai::Waits;
 use tabidachi_server::desk::{Desk, Sources};
 use tabidachi_server::{AppState, router, users};
 use uuid::Uuid;
@@ -352,6 +353,16 @@ async fn settled(db: &Db, run: Uuid) -> String {
     panic!("the run did not finish");
 }
 
+async fn get_htmx(app: &Router, path: &str, s: &str) -> common::Answer {
+    let req = Request::get(path)
+        .header(header::HOST, "trips.test")
+        .header(header::COOKIE, format!("tabidachi_session={s}"))
+        .header("hx-request", "true")
+        .body(Body::empty())
+        .unwrap();
+    send(app, req).await
+}
+
 async fn last_run(db: &Db) -> Uuid {
     sqlx::query_scalar("SELECT id FROM agent_runs ORDER BY started_at DESC LIMIT 1").fetch_one(&db.pool).await.unwrap()
 }
@@ -615,6 +626,40 @@ async fn an_agent_proposes_and_the_traveler_decides() {
     assert!(panel.body.contains("Hermes used web_search") && panel.body.contains("Declined a command"));
     assert!(panel.body.contains("A walk for your second day.") && !panel.body.contains("```tabidachi"));
 
+    // The agent column: at rest on the page, open by default, folded and
+    // remembered; an explicit ask shows it even when folded.
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains(r#"id="desk" class="desk-host" data-desk="open""#), "{}", page.body);
+    assert!(page.body.contains(r#"<div class="desk" data-resting"#) && page.body.contains(r#"data-width="centered""#));
+    let a = post(&app, &format!("/trips/{trip}/desk"), &[("open", "0")], Some(&s), true).await;
+    assert!(a.body.contains(r#"data-desk="folded""#) && a.body.contains("Open the agent column"), "{}", a.body);
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains(r#"data-desk="folded""#));
+    let a = get_htmx(&app, &format!("/trips/{trip}/ask?focus=trip"), &s).await;
+    assert!(a.body.contains(r#"data-desk="open""#) && !a.body.contains("data-resting"), "{}", a.body);
+    let a = post(&app, &format!("/trips/{trip}/desk"), &[("open", "1")], Some(&s), true).await;
+    assert!(a.body.contains(r#"data-desk="open""#));
+    // Centered or full, remembered.
+    let a = post(&app, &format!("/trips/{trip}/layout"), &[("width", "full"), ("view", "days")], Some(&s), false).await;
+    assert_eq!(a.location(), Some(format!("/trips/{trip}?view=days").as_str()));
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains(r#"data-width="full""#));
+    let a = post(&app, "/settings/layout", &[("desk", "folded"), ("width", "centered")], Some(&s), false).await;
+    assert_eq!(a.location(), Some("/settings?saved=theme"));
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains(r#"data-desk="folded""#) && page.body.contains(r#"data-width="centered""#));
+    let set = get(&app, "/settings", Some(&s)).await;
+    assert!(set.body.contains(r#"name="desk" value="folded" checked"#), "{}", set.body);
+
+    // Preview: the trip as it stands, without tools, ideas or proposals.
+    let pv = get(&app, &format!("/trips/{trip}/preview"), Some(&s)).await;
+    assert_eq!(pv.status, StatusCode::OK);
+    assert!(pv.body.contains("Back to the trip") && pv.body.contains("Kyoto"), "{}", pv.body);
+    for hidden in ["view-tabs", "quick-add", "Philosopher", "Fushimi sake tasting", "id=\"desk\"", "class=\"proposal\""]
+    {
+        assert!(!pv.body.contains(hidden), "the preview shows {hidden}");
+    }
+
     // Someone else sees none of it.
     users::create(&db.pool, "bo@example.com", Role::User).await.unwrap();
     users::set_password(&db.pool, "bo@example.com", "correct horse battery").await.unwrap();
@@ -622,7 +667,11 @@ async fn an_agent_proposes_and_the_traveler_decides() {
         .await
         .session()
         .unwrap();
-    for path in [format!("/trips/{trip}/runs/{run}/sent"), format!("/trips/{trip}/runs/{run}/events")] {
+    for path in [
+        format!("/trips/{trip}/runs/{run}/sent"),
+        format!("/trips/{trip}/runs/{run}/events"),
+        format!("/trips/{trip}/preview"),
+    ] {
         assert_eq!(get(&app, &path, Some(&bo)).await.status, StatusCode::NOT_FOUND, "{path}");
     }
     let a = post(&app, &format!("/trips/{trip}/ideas/{}/dismiss", idea_ids[1]), &[], Some(&bo), true).await;
@@ -1134,5 +1183,305 @@ async fn a_draft_from_bounds_and_a_wishlist() {
     let day1 = ids(&days.body, "name=\"day\" value=\"")[0].clone();
     let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/place"), &[("day", &day1)], &s, "days").await;
     assert!(a.body.contains("Put Capilano bridge on day 1") && !a.body.contains("From your Maybe shelf"), "{}", a.body);
+    db.drop().await;
+}
+
+/// A Hermes that misbehaves, by the words of the ask: `HANG` keeps a run
+/// going forever (keepalives only) and holds it on Stop ("stopping");
+/// `FORGET` forgets its run; `LATE` drops the stream halfway and finishes
+/// on a new connection; `OOPS` answers 500 to everything about its run;
+/// `RESUME` hangs until `resume` is set. `full` refuses new runs with 429.
+#[derive(Clone, Default)]
+struct Moody {
+    runs: Arc<Mutex<std::collections::HashMap<String, String>>>,
+    stops: Seen,
+    last_ids: Seen,
+    full: Arc<std::sync::atomic::AtomicBool>,
+    resume: Arc<std::sync::atomic::AtomicBool>,
+}
+
+type Until = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+fn frame(e: &Value) -> String {
+    format!("event: {}\nid: {}\ndata: {e}\n\n", e["event"].as_str().unwrap(), e["seq"])
+}
+
+/// `first`, then a keepalive every 50 ms until `until` gives the end.
+fn forever(first: String, until: Until) -> axum::response::Response {
+    let s = futures_util::stream::unfold((Some(first), false, until), |(first, done, until)| async move {
+        if done {
+            return None;
+        }
+        if let Some(f) = first {
+            return Some((Ok::<_, std::convert::Infallible>(f), (None, false, until)));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        match until() {
+            Some(end) => Some((Ok(end), (None, true, until))),
+            None => Some((Ok(": keepalive\n\n".to_string()), (None, false, until))),
+        }
+    });
+    ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(s)).into_response()
+}
+
+async fn moody_run(State(m): State<Moody>, h: HeaderMap, body: String) -> axum::response::Response {
+    assert!(hermes_auth(&h));
+    if m.full.load(std::sync::atomic::Ordering::SeqCst) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(
+                json!({"error": {"message": "Too many concurrent runs (max 1)", "code": "rate_limit_exceeded"}}),
+            ),
+        )
+            .into_response();
+    }
+    let kind = ["HANG", "FORGET", "LATE", "OOPS", "RESUME"].into_iter().find(|k| body.contains(k)).unwrap_or("PLAIN");
+    let mut runs = m.runs.lock().unwrap();
+    let id = format!("run-{}-{}", kind.to_lowercase(), runs.len());
+    runs.insert(id.clone(), "running".into());
+    (StatusCode::ACCEPTED, axum::Json(json!({"run_id": id, "status": "queued"}))).into_response()
+}
+
+async fn moody_events(State(m): State<Moody>, Path(id): Path<String>, h: HeaderMap) -> axum::response::Response {
+    let last = h.get("last-event-id").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    m.last_ids.lock().unwrap().push(format!("{id}:{last}"));
+    let tool = frame(&json!({"event": "tool.started", "seq": 1, "tool": "web_search"}));
+    if id.starts_with("run-oops") {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    if id.starts_with("run-late") {
+        if last.is_empty() {
+            // Half the answer, then the stream drops without an end.
+            let d = frame(&json!({"event": "message.delta", "seq": 1, "delta": "Part one. "}));
+            return ([(header::CONTENT_TYPE, "text/event-stream")], d).into_response();
+        }
+        assert_eq!(last, "1", "picked up after the last event seen");
+        let d = frame(&json!({"event": "message.delta", "seq": 2, "delta": "Part two."}));
+        let end = frame(&json!({"event": "run.completed", "seq": 3, "output": ""}));
+        m.runs.lock().unwrap().insert(id, "completed".into());
+        return ([(header::CONTENT_TYPE, "text/event-stream")], format!("{d}{end}")).into_response();
+    }
+    if id.starts_with("run-resume") {
+        let r = m.resume.clone();
+        return forever(
+            tool,
+            Arc::new(move || {
+                r.load(std::sync::atomic::Ordering::SeqCst).then(|| {
+                    frame(&json!({"event": "run.completed", "seq": 2, "output": "Followed again after a restart."}))
+                })
+            }),
+        );
+    }
+    // HANG and FORGET: alive, never moving.
+    forever(tool, Arc::new(|| None))
+}
+
+async fn moody_status(State(m): State<Moody>, Path(id): Path<String>) -> axum::response::Response {
+    if id.starts_with("run-forget") {
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(json!({"error": {"message": "Run not found", "code": "run_not_found"}})),
+        )
+            .into_response();
+    }
+    if id.starts_with("run-oops") {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let status = m.runs.lock().unwrap().get(&id).cloned();
+    match status {
+        Some(s) => axum::Json(json!({"object": "hermes.run", "run_id": id, "status": s, "output": ""})).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn moody_stop(State(m): State<Moody>, Path(id): Path<String>) -> axum::response::Response {
+    m.stops.lock().unwrap().push(id.clone());
+    if id.starts_with("run-oops") {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    // A HANG run is inside a model call: Hermes cannot let go yet.
+    let mut runs = m.runs.lock().unwrap();
+    let next = if id.starts_with("run-hang") { "stopping" } else { "cancelled" };
+    runs.insert(id.clone(), next.into());
+    axum::Json(json!({"run_id": id, "status": "stopping"})).into_response()
+}
+
+async fn moody() -> (String, Moody) {
+    let m = Moody::default();
+    let app = Router::new()
+        .route("/v1/capabilities", routing::get(hermes_caps))
+        .route("/api/sessions", routing::post(hermes_session))
+        .route("/v1/runs", routing::post(moody_run))
+        .route("/v1/runs/{id}", routing::get(moody_status))
+        .route("/v1/runs/{id}/events", routing::get(moody_events))
+        .route("/v1/runs/{id}/stop", routing::post(moody_stop))
+        .with_state(m.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), m)
+}
+
+fn short_waits() -> Waits {
+    Waits {
+        first_byte: Duration::from_secs(2),
+        between: Duration::from_secs(1),
+        status_every: Duration::from_millis(200),
+        reconnect: Duration::from_millis(50),
+    }
+}
+
+async fn until(db: &Db, sql: &'static str, run: Uuid) {
+    for _ in 0..200 {
+        let ok: bool = sqlx::query_scalar(sql).bind(run).fetch_one(&db.pool).await.unwrap();
+        if ok {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never true: {sql}");
+}
+
+#[tokio::test]
+async fn stuck_asks_are_seen_stopped_and_followed_again() {
+    let Some(db) = Db::new().await else { return };
+    let (url, m) = moody().await;
+    let mut desk = Desk::new(Sources::default()).unwrap();
+    desk.waits = short_waits();
+    let desk = Arc::new(desk);
+    let app =
+        router(AppState { cookie_secure: false, desk: desk.clone(), ..AppState::new(db.pool.clone(), &[9u8; 32]) });
+    users::create(&db.pool, "ada@example.com", Role::User).await.unwrap();
+    users::set_password(&db.pool, "ada@example.com", "correct horse battery").await.unwrap();
+    let s = post(&app, "/login", &[("email", "ada@example.com"), ("password", "correct horse battery")], None, false)
+        .await
+        .session()
+        .unwrap();
+    let trip = import(&app, &s).await;
+    let trip2 = import(&app, &s).await;
+    post(
+        &app,
+        "/settings/agents",
+        &[
+            ("name", "Hermes"),
+            ("kind", "hermes"),
+            ("base_url", &url),
+            ("key", "hermes-key"),
+            ("location", "local"),
+            ("sees", "defaults"),
+        ],
+        Some(&s),
+        false,
+    )
+    .await;
+    let ask = |t: String, focus: &'static str, words: &'static str| {
+        let (app, s) = (app.clone(), s.clone());
+        async move { post(&app, &format!("/trips/{t}/ask"), &[("focus", focus), ("words", words)], Some(&s), true).await }
+    };
+
+    // A run that hangs: the panel shows how long, the last progress and
+    // what Hermes says, with no deadline.
+    ask(trip.clone(), "wishlist", "HANG please").await;
+    let hang = last_run(&db).await;
+    until(&db, "SELECT remote_status = 'running' FROM agent_runs WHERE id = $1", hang).await;
+    let panel = get(&app, &format!("/trips/{trip}?ask=wishlist"), Some(&s)).await;
+    assert!(panel.body.contains("Working less than a minute · last progress"), "{}", panel.body);
+    assert!(panel.body.contains("Hermes used web_search") && panel.body.contains("Hermes says it is running."));
+
+    // Another ask on the trip: the ask in the way, with Stop it and send mine.
+    let busy = ask(trip.clone(), "draft", "LATE draft").await;
+    assert!(busy.body.contains("already working on this trip"), "{}", busy.body);
+    assert!(busy.body.contains("the Wishlist") && busy.body.contains("HANG please"));
+    assert!(busy.body.contains(&format!("/runs/{hang}/stop-and-ask")) && busy.body.contains(">LATE draft</textarea>"));
+    let a = post(
+        &app,
+        &format!("/trips/{trip}/runs/{hang}/stop-and-ask"),
+        &[("focus", "draft"), ("words", "LATE draft")],
+        Some(&s),
+        true,
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert!(m.stops.lock().unwrap().iter().any(|x| x.starts_with("run-hang")), "Hermes told to stop");
+    // The new ask lost its stream halfway and was picked up again.
+    let late = last_run(&db).await;
+    assert_ne!(late, hang);
+    assert_eq!(settled(&db, late).await, "done");
+    let note: String =
+        sqlx::query_scalar("SELECT note FROM agent_runs WHERE id = $1").bind(late).fetch_one(&db.pool).await.unwrap();
+    assert!(note.contains("Part one. Part two."), "{note}");
+    assert!(m.last_ids.lock().unwrap().iter().any(|x| x.starts_with("run-late") && x.ends_with(":1")));
+
+    // Hermes did not let go of the hung run: said so, with Check again.
+    let panel = get(&app, &format!("/trips/{trip}?ask=wishlist&run={hang}"), Some(&s)).await;
+    assert!(panel.body.contains("Hermes has not let go of this run yet. Hermes is stopping it."), "{}", panel.body);
+    assert!(panel.body.contains(&format!("/runs/{hang}/check")));
+    let hung = m.runs.lock().unwrap().keys().find(|k| k.starts_with("run-hang")).cloned().unwrap();
+    m.runs.lock().unwrap().insert(hung, "cancelled".into());
+    let a = post(&app, &format!("/trips/{trip}/runs/{hang}/check"), &[], Some(&s), true).await;
+    assert!(a.body.contains("Hermes stopped it too.") && !a.body.contains("/check"), "{}", a.body);
+
+    // Hermes forgot a run: the ask ends with that, not with a wait.
+    ask(trip.clone(), "wishlist", "FORGET me").await;
+    let forget = last_run(&db).await;
+    assert_eq!(settled(&db, forget).await, "failed");
+    let err: String = sqlx::query_scalar("SELECT error FROM agent_runs WHERE id = $1")
+        .bind(forget)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(err.contains("Hermes no longer knows this run"), "{err}");
+    assert!(!m.stops.lock().unwrap().iter().any(|x| x.starts_with("run-forget")), "nothing to stop");
+
+    // An ask that fails while Hermes may still hold its run: Hermes is told.
+    ask(trip.clone(), "wishlist", "OOPS").await;
+    let oops = last_run(&db).await;
+    assert_eq!(settled(&db, oops).await, "failed");
+    for _ in 0..100 {
+        if m.stops.lock().unwrap().iter().any(|x| x.starts_with("run-oops")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(m.stops.lock().unwrap().iter().any(|x| x.starts_with("run-oops")), "Hermes hears every end");
+
+    // Hermes is full: the asks it still runs for Tabidachi, each with Stop.
+    ask(trip2.clone(), "wishlist", "HANG on trip two").await;
+    let other = last_run(&db).await;
+    until(&db, "SELECT remote_status = 'running' FROM agent_runs WHERE id = $1", other).await;
+    m.full.store(true, std::sync::atomic::Ordering::SeqCst);
+    ask(trip.clone(), "wishlist", "A third").await;
+    let refused = last_run(&db).await;
+    assert_eq!(settled(&db, refused).await, "failed");
+    let panel = get(&app, &format!("/trips/{trip}?ask=wishlist&run={refused}"), Some(&s)).await;
+    assert!(panel.body.contains("Hermes is running as many asks as it takes at once"), "{}", panel.body);
+    assert!(panel.body.contains("What Hermes still runs for you") && panel.body.contains("HANG on trip two"));
+    assert!(panel.body.contains(&format!("/runs/{other}/release")));
+    let a = post(&app, &format!("/trips/{trip2}/runs/{other}/release"), &[], Some(&s), true).await;
+    assert!(a.body.contains("Stop sent.") && a.body.contains(&format!("held-{other}")), "{}", a.body);
+    assert_eq!(settled(&db, other).await, "stopped");
+    m.full.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    // A restart: the ask follows the same Hermes run again; nothing stopped.
+    ask(trip2.clone(), "wishlist", "RESUME after").await;
+    let resumed = last_run(&db).await;
+    until(&db, "SELECT remote_run IS NOT NULL FROM agent_runs WHERE id = $1", resumed).await;
+    let task = desk.running.lock().unwrap().remove(&resumed).expect("its task");
+    task.abort.abort();
+    m.resume.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut desk2 = Desk::new(Sources::default()).unwrap();
+    desk2.waits = short_waits();
+    let app2 =
+        router(AppState { cookie_secure: false, desk: Arc::new(desk2), ..AppState::new(db.pool.clone(), &[9u8; 32]) });
+    get(&app2, &format!("/trips/{trip2}?ask=wishlist"), Some(&s)).await;
+    assert_eq!(settled(&db, resumed).await, "done");
+    let note: String = sqlx::query_scalar("SELECT note FROM agent_runs WHERE id = $1")
+        .bind(resumed)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(note.contains("Followed again after a restart."), "{note}");
+    assert!(!m.stops.lock().unwrap().iter().any(|x| x.starts_with("run-resume")));
+
     db.drop().await;
 }

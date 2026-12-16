@@ -1,6 +1,6 @@
 {%- import "_icons.html" as icons -%}
 <!doctype html>
-<html lang="en"{% if let Some(n) = nav %}{% if let Some(t) = n.theme %} data-theme="{{ t }}"{% endif %}{% endif %}>
+<html lang="en"{% block theme %}{% if let Some(n) = nav %}{% if let Some(t) = n.theme %} data-theme="{{ t }}"{% endif %}{% endif %}{% endblock %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

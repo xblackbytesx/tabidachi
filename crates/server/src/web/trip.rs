@@ -51,6 +51,10 @@ struct TripPage {
     zones: Vec<String>,
     sheet: Option<Sheet>,
     phrasebooks: Vec<super::extras::BookView>,
+    /// The agent column; None leaves it out.
+    desk: Option<super::desk::DeskView>,
+    /// `centered` or `full`.
+    width: &'static str,
 }
 
 /// The itinerary alone, for HTMX swaps.
@@ -193,7 +197,6 @@ pub enum Sheet {
     Stay(StaySheet),
     Cover(CoverSheet),
     Share(ShareSheet),
-    Ask(super::desk::AskSheet),
     Brief(BriefSheet),
 }
 
@@ -609,10 +612,7 @@ pub async fn page(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid
         (None, None, Some(s)) => cover_sheet(&st, &l, s, None, 0).map(Sheet::Cover),
         _ if q.share.is_some() => Some(Sheet::Share(share_sheet(&st, owner, id, None, &user.account.tz).await?)),
         _ if q.brief.is_some() => Some(Sheet::Brief(brief_sheet(&l))),
-        _ => match q.ask.as_deref().and_then(|k| tabidachi_core::agent::Focus::parse(k, q.on)) {
-            Some(focus) => super::desk::ask_sheet(&st, &user, &l.trip, focus, None, q.run).await?.map(Sheet::Ask),
-            None => None,
-        },
+        _ => None,
     };
     let mut t = view(&l, None);
     match q.view.as_deref() {
@@ -621,12 +621,96 @@ pub async fn page(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid
         Some("wishlist") => t.tab = "wishlist",
         _ => {}
     }
+    // The agent column: the panel asked for in the address, else at rest.
+    let asked = q.ask.as_deref().and_then(|k| tabidachi_core::agent::Focus::parse(k, q.on));
+    let mut desk = super::desk::resting(&st, &user, &l.trip, t.tab, user.account.desk_open).await?;
+    if let Some(focus) = asked
+        && let Some(s) = super::desk::ask_sheet(&st, &user, &l.trip, focus, None, q.run).await?
+    {
+        desk.s = Some(s);
+        desk.resting = false;
+        desk.open = true;
+    }
     html(TripPage {
         nav: Some(Nav::new(&user.account, "trips")),
         t,
         oob: false,
         zones: clock::zone_names(),
         sheet,
+        phrasebooks: super::extras::books(&st, id).await?,
+        desk: Some(desk),
+        width: width_of(&user.account),
+    })
+}
+
+/// `centered` or `full`, as the account says.
+pub(super) fn width_of(a: &crate::users::Account) -> &'static str {
+    if a.trip_width == "full" { "full" } else { "centered" }
+}
+
+/// The tab an answer is for, by name.
+pub(super) fn tab_name(headers: &HeaderMap, trip: &Trip) -> &'static str {
+    tab_of(headers, trip)
+}
+
+#[derive(Deserialize)]
+pub struct LayoutForm {
+    width: String,
+    #[serde(default)]
+    view: String,
+}
+
+/// Centered or full; remembered on the account, then the trip again.
+pub async fn save_layout(
+    State(st): State<AppState>,
+    user: WebUser,
+    Path(id): Path<Uuid>,
+    Form(f): Form<LayoutForm>,
+) -> Page {
+    trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let width = if f.width == "full" { "full" } else { "centered" };
+    sqlx::query("UPDATE users SET trip_width = $2 WHERE id = $1")
+        .bind(user.account.id)
+        .bind(width)
+        .execute(&st.pool)
+        .await?;
+    let view = match f.view.as_str() {
+        "wishlist" | "route" | "days" => format!("?view={}", f.view),
+        _ => String::new(),
+    };
+    Ok(Redirect::to(&format!("/trips/{id}{view}")).into_response())
+}
+
+#[derive(Template)]
+#[template(path = "preview.html")]
+struct PreviewPage {
+    nav: Option<Nav>,
+    theme: Option<&'static str>,
+    t: TripView,
+    oob: bool,
+    width: &'static str,
+    phrasebooks: Vec<super::extras::BookView>,
+}
+
+/// The trip as it stands, for its owner: no tools, ideas or proposals.
+pub async fn preview(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid>) -> Page {
+    let l = load_plain(&st, user.account.id, id).await?;
+    let t = tripview::build(&tripview::Inputs {
+        trip: &l.trip,
+        versions: &l.versions,
+        private: &l.private,
+        places: &l.places,
+        covers: &l.covers,
+        focus_day: None,
+        maps: l.maps,
+        surface: tripview::Surface::owner_preview(id),
+    });
+    html(PreviewPage {
+        nav: None,
+        theme: Nav::new(&user.account, "trips").theme,
+        t,
+        oob: false,
+        width: width_of(&user.account),
         phrasebooks: super::extras::books(&st, id).await?,
     })
 }
@@ -2183,13 +2267,17 @@ async fn answer_share(st: &AppState, user: &WebUser, headers: &HeaderMap, id: Uu
         return html(SheetPart { sheet: Some(Sheet::Share(sheet)) });
     }
     let l = load(st, user.account.id, id).await?;
+    let t = view(&l, None);
+    let desk = super::desk::resting(st, user, &l.trip, t.tab, user.account.desk_open).await?;
     html(TripPage {
         nav: Some(Nav::new(&user.account, "trips")),
-        t: view(&l, None),
+        t,
         oob: false,
         zones: clock::zone_names(),
         sheet: Some(Sheet::Share(sheet)),
         phrasebooks: super::extras::books(st, id).await?,
+        desk: Some(desk),
+        width: width_of(&user.account),
     })
 }
 

@@ -10,9 +10,9 @@
       <p class="route-totals"><strong>{{ t.wishlist.wanted }} wanted</strong>{% if t.wishlist.undecided > 0 %} · {{ t.wishlist.undecided }} to decide{% endif %}{% if t.wishlist.placed > 0 %} · {{ t.wishlist.placed }} on the days{% endif %}</p>
     </div>
     <div class="button-row">
-      <a class="quiet-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask for ideas</a>
+      <a class="quiet-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask for ideas</a>
       {% if t.wishlist.can_draft() %}
-      <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#sheet" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
+      <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=draft" hx-get="/trips/{{ t.id }}/ask?focus=draft" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("route") %}{% endcall %}Build a draft</a>
       {% endif %}
     </div>
   </header>
@@ -121,7 +121,7 @@
     {% else %}
     <p>No ideas yet. Ask an agent for things to do between where the trip starts and ends; you mark each one Want or Not for us, and the route and days come after, from the ones you want.</p>
     {% endif %}
-    <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ideas along the way</a>
+    <a class="primary-button" href="/trips/{{ t.id }}?view=wishlist&amp;ask=wishlist" hx-get="/trips/{{ t.id }}/ask?focus=wishlist" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ideas along the way</a>
   </div>
   {% else %}
   {% for g in t.wishlist.groups %}

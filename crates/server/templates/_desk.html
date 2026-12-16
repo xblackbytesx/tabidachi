@@ -1,0 +1,17 @@
+{%- import "_icons.html" as icons -%}
+{#- The agent column (AGENTS.md, "Trip layout plan"). From 72rem: a third
+    column, or a rail when folded. Narrower: the panel is an overlay, shown
+    only when asked for (not `resting`). Expects `d` (DeskView). -#}
+<aside id="desk" class="desk-host" data-desk="{% if d.open %}open{% else %}folded{% endif %}" aria-label="Agent">
+  <div class="desk-rail">
+    <form method="post" action="/trips/{{ d.trip }}/desk" hx-post="/trips/{{ d.trip }}/desk" hx-target="#desk" hx-swap="outerHTML">
+      <input type="hidden" name="open" value="1">
+      <button type="submit" class="icon-button desk-open" aria-label="Open the agent column{% if d.busy %}; an ask is going{% endif %}" title="Open the agent column{% if d.busy %}; an ask is going{% endif %}">{% call icons::icon("sparkle") %}{% endcall %}{% if d.busy %}<span class="desk-dot" aria-hidden="true"></span>{% endif %}</button>
+    </form>
+  </div>
+  {% if let Some(s) = d.s %}
+  <div class="desk"{% if d.resting %} data-resting{% endif %} role="region" aria-labelledby="desk-title">
+{% include "_ask.html" %}
+  </div>
+  {% endif %}
+</aside>

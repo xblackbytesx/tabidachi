@@ -106,6 +106,19 @@
     </fieldset>
     <div class="button-row"><button type="submit" class="primary-button">Save look</button></div>
   </form>
+  <form method="post" action="/settings/layout" class="stacked-form">
+    <fieldset class="choice-list">
+      <legend>The agent on a trip <span class="hint">On a wide screen; a phone shows it when you ask.</span></legend>
+      <label class="choice"><input type="radio" name="desk" value="open"{% if desk_open %} checked{% endif %}> A column beside the trip</label>
+      <label class="choice"><input type="radio" name="desk" value="folded"{% if !desk_open %} checked{% endif %}> Folded to a small rail</label>
+    </fieldset>
+    <fieldset class="choice-list">
+      <legend>The itinerary</legend>
+      <label class="choice"><input type="radio" name="width" value="centered"{% if !full_width %} checked{% endif %}> Centered, days one under another</label>
+      <label class="choice"><input type="radio" name="width" value="full"{% if full_width %} checked{% endif %}> Full width, days side by side</label>
+    </fieldset>
+    <div class="button-row"><button type="submit" class="primary-button">Save layout</button></div>
+  </form>
 </section>
 <section class="panel" aria-labelledby="password-title">
   <h2 id="password-title">Password</h2>

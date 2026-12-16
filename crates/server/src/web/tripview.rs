@@ -438,6 +438,11 @@ impl Surface {
         Surface { editable: false, maps: String::new(), images: "/images".into(), values_in_chips: true }
     }
 
+    /// The owner's Preview: read-only, the owner's own maps and covers.
+    pub fn owner_preview(trip: Uuid) -> Self {
+        Surface { editable: false, maps: format!("/trips/{trip}"), images: "/images".into(), values_in_chips: true }
+    }
+
     pub fn share(token: &str) -> Self {
         Surface {
             editable: false,

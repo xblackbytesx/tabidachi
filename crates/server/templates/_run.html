@@ -5,6 +5,8 @@
   <header class="run-head">
     <p class="run-ask" id="run-ask-{{ r.id }}">{{ r.ask }}</p>
     <p class="meta">{{ r.agent }} · {{ r.when }} · <span class="run-status" data-status="{{ r.status }}">{{ r.status_label }}</span></p>
+    {% if !r.working.is_empty() %}<p class="meta run-working">{{ r.working }}</p>{% endif %}
+    {% if !r.remote.is_empty() %}<p class="meta run-remote">{{ r.remote }}</p>{% endif %}
   </header>
   {% if !r.lines.is_empty() %}
   <ul class="run-lines">
@@ -23,7 +25,7 @@
     {% else %}
     <div class="button-row">
       {% for (n, a) in q.answers %}
-      <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-target="#sheet">
+      <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/answer" hx-target="#desk" hx-swap="outerHTML">
         <input type="hidden" name="choice" value="{{ n }}"><button type="submit" class="quiet-button">{{ a }}</button>
       </form>
       {% endfor %}
@@ -33,8 +35,13 @@
   {% endif %}
   <div class="button-row">
     {% if r.live || r.status == "asking" %}
-    <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-target="#sheet">
+    <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/stop" hx-target="#desk" hx-swap="outerHTML">
       <button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Stop</button>
+    </form>
+    {% endif %}
+    {% if r.held %}
+    <form method="post" action="/trips/{{ r.trip }}/runs/{{ r.id }}/check" hx-post="/trips/{{ r.trip }}/runs/{{ r.id }}/check" hx-target="#desk" hx-swap="outerHTML">
+      <button type="submit" class="quiet-button">{% call icons::icon("refresh") %}{% endcall %}Check again</button>
     </form>
     {% endif %}
     <a class="quiet-button" href="/trips/{{ r.trip }}/runs/{{ r.id }}/sent" hx-boost="false">{% call icons::icon("eye") %}{% endcall %}What it was sent</a>

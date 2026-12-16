@@ -10,7 +10,7 @@
   <header class="sheet-head">
     <h2 id="sheet-title">{{ s.title }}</h2>
     <div class="sheet-tools">
-      <a class="icon-button" href="/trips/{{ s.trip }}?ask=item&amp;on={{ s.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=item&amp;on={{ s.id }}" hx-target="#sheet" hx-push-url="false" aria-label="Ask about this plan" title="Ask about this plan">{% call icons::icon("sparkle") %}{% endcall %}</a>
+      <a class="icon-button" href="/trips/{{ s.trip }}?ask=item&amp;on={{ s.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=item&amp;on={{ s.id }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false" aria-label="Ask about this plan" title="Ask about this plan">{% call icons::icon("sparkle") %}{% endcall %}</a>
       <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
     </div>
   </header>
@@ -196,8 +196,6 @@
     <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove the photo</button>
   </form>
   {% endif %}
-{%- when Sheet::Ask with (s) -%}
-{% include "_ask.html" %}
 {%- when Sheet::Share with (s) -%}
   <header class="sheet-head">
     <h2 id="sheet-title">Share this trip</h2>

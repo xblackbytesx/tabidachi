@@ -49,18 +49,50 @@ pub enum Line {
 }
 
 /// What the panel shows while a run is going.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Live {
     pub note: String,
     pub lines: Vec<Line>,
     pub done: bool,
+    /// When this leg of the ask began (an answered question starts a new
+    /// one; a run followed again after a restart keeps its start).
+    pub since: jiff::Timestamp,
+    /// The last sign the agent moves: text, a tool, an event. Hermes's
+    /// keepalives are not progress.
+    pub progress_at: Option<jiff::Timestamp>,
+    pub progress: String,
+    /// Hermes's word for the run when last asked (`hermes::State::word`).
+    pub remote: String,
 }
+
+impl Default for Live {
+    fn default() -> Self {
+        Live {
+            note: String::new(),
+            lines: Vec::new(),
+            done: false,
+            since: jiff::Timestamp::now(),
+            progress_at: None,
+            progress: String::new(),
+            remote: String::new(),
+        }
+    }
+}
+
+/// The Hermes run behind an ask, as far as this process knows it.
+#[derive(Debug, Clone, Default)]
+pub struct Remote {
+    pub run: Option<String>,
+    pub status: String,
+}
+
+pub type SharedRemote = Arc<std::sync::Mutex<Remote>>;
 
 pub struct Running {
     pub abort: tokio::task::AbortHandle,
     pub live: Arc<watch::Sender<Live>>,
-    /// Hermes's run id, so Stop can stop it there too.
-    pub remote: Arc<std::sync::Mutex<Option<String>>>,
+    /// Hermes's run, so Stop can stop it there too.
+    pub remote: SharedRemote,
     pub agent: Uuid,
 }
 
@@ -98,22 +130,115 @@ pub enum StartError {
     NotFound,
     #[error("{0}")]
     Refused(String),
+    /// Another ask is going on the trip: this one.
+    #[error("an agent is already working on this trip")]
+    Busy(Uuid),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
 
-/// Runs left `running` by a restart are failed, so the trip is free again.
+/// Runs left `running` by a restart: a Hermes run goes on in Hermes, so
+/// the ask follows it again; any other is failed, so the trip is free.
 pub async fn settle(st: &AppState, trip: Uuid) -> Result<(), sqlx::Error> {
+    orphans(st, Some(trip)).await
+}
+
+/// At start, every trip: Hermes runs are followed again at once, so their
+/// answers land even when nobody opens the trip.
+pub async fn settle_all(st: &AppState) -> Result<(), sqlx::Error> {
+    orphans(st, None).await
+}
+
+async fn orphans(st: &AppState, trip: Option<Uuid>) -> Result<(), sqlx::Error> {
     let live: Vec<Uuid> = st.desk.running.lock().map(|m| m.keys().copied().collect()).unwrap_or_default();
-    sqlx::query(
-        "UPDATE agent_runs SET status = 'failed', error = 'The server restarted during this ask.', finished_at = now() \
-         WHERE trip = $1 AND status = 'running' AND NOT (id = ANY($2))",
+    type Row = (Uuid, Uuid, Uuid, Option<Uuid>, Option<String>, String, Option<Uuid>, String, jiff_sqlx::Timestamp);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, trip, user_id, agent, remote_run, focus_kind, focus_id, ask, started_at FROM agent_runs \
+         WHERE ($1::uuid IS NULL OR trip = $1) AND status = 'running' AND NOT (id = ANY($2))",
     )
     .bind(trip)
     .bind(&live)
-    .execute(&st.pool)
+    .fetch_all(&st.pool)
     .await?;
+    for (id, trip, user, agent, remote, kind, on, ask, started) in rows {
+        let agent = match agent {
+            Some(a) => agents::get(&st.pool, user, a).await?,
+            None => None,
+        };
+        let focus = Focus::parse(&kind, on);
+        if let (Some(agent), Some(remote), Some(focus)) = (agent, remote, focus)
+            && agent.kind == Kind::Hermes
+        {
+            let key = agents::key(&st.pool, &st.secrets, user, agent.id).await?;
+            let job = Job { st: st.clone(), run: id, trip, user, agent, key, focus, words: ask };
+            spawn(job, Resume::Follow(remote, started.to_jiff()));
+            continue;
+        }
+        sqlx::query(
+            "UPDATE agent_runs SET status = 'failed', error = 'The server restarted during this ask.', finished_at = now() \
+             WHERE id = $1 AND status = 'running'",
+        )
+        .bind(id)
+        .execute(&st.pool)
+        .await?;
+    }
     Ok(())
+}
+
+/// The ask going on a trip, if any.
+pub async fn busy(pool: &PgPool, trip: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM agent_runs WHERE trip = $1 AND status = 'running' LIMIT 1")
+        .bind(trip)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Stores what Hermes last said about an ask's run.
+pub async fn set_remote(pool: &PgPool, run: Uuid, word: &str) {
+    let _ =
+        sqlx::query("UPDATE agent_runs SET remote_status = $2 WHERE id = $1").bind(run).bind(word).execute(pool).await;
+}
+
+/// Tells Hermes to stop a run, then asks how it is; returns Hermes's word
+/// (empty when Hermes could not be reached) and stores it on the ask.
+pub async fn release(st: &AppState, run: Uuid, agent: &Agent, key: Option<&str>, remote: &str) -> String {
+    let ep = hermes::Endpoint { base: &agent.base_url, key };
+    hermes::stop(&st.desk.client, &ep, remote).await;
+    match hermes::status(&st.desk.client, &ep, remote).await {
+        Ok(s) => {
+            let w = s.word().to_string();
+            set_remote(&st.pool, run, &w).await;
+            w
+        }
+        Err(e) => {
+            tracing::info!(error = %e, "hermes status after stop");
+            String::new()
+        }
+    }
+}
+
+/// Asks Hermes how an ask's run is, and stores the answer.
+pub async fn check(st: &AppState, user: Uuid, trip: Uuid, run: Uuid) -> Result<bool, sqlx::Error> {
+    let row: Option<(Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT r.agent, r.remote_run FROM agent_runs r JOIN trips t ON t.id = r.trip \
+         WHERE r.id = $1 AND r.trip = $2 AND t.owner = $3",
+    )
+    .bind(run)
+    .bind(trip)
+    .bind(user)
+    .fetch_optional(&st.pool)
+    .await?;
+    let Some((agent, remote)) = row else { return Ok(false) };
+    if let (Some(a), Some(remote)) = (agent, remote)
+        && let Some(a) = agents::get(&st.pool, user, a).await?
+    {
+        let key = agents::key(&st.pool, &st.secrets, user, a.id).await?;
+        let ep = hermes::Endpoint { base: &a.base_url, key: key.as_deref() };
+        if let Ok(s) = hermes::status(&st.desk.client, &ep, &remote).await {
+            set_remote(&st.pool, run, s.word()).await;
+        }
+    }
+    Ok(true)
 }
 
 /// Starts an ask; returns the run's id.
@@ -155,7 +280,10 @@ pub async fn start(
     if let Err(sqlx::Error::Database(e)) = &r
         && e.is_unique_violation()
     {
-        return Err(StartError::Refused("An agent is already working on this trip; wait for it or stop it.".into()));
+        return match busy(&st.pool, trip_id).await? {
+            Some(other) => Err(StartError::Busy(other)),
+            None => Err(StartError::Refused("An agent was just working on this trip; ask again.".into())),
+        };
     }
     r?;
     let key = agents::key(&st.pool, &st.secrets, user, agent.id).await?;
@@ -236,18 +364,27 @@ pub async fn stop(st: &AppState, user: Uuid, trip: Uuid, run: Uuid) -> Result<bo
     }
     let running = st.desk.running.lock().ok().and_then(|mut m| m.remove(&run));
     let mut note = String::new();
-    if let Some(r) = running {
+    let mut remote: Option<String> = None;
+    if let Some(r) = &running {
         r.abort.abort();
         note = r.live.borrow().note.clone();
         r.live.send_modify(|l| l.done = true);
-        let remote = r.remote.lock().ok().and_then(|g| g.clone());
-        if let Some(remote) = remote
-            && let Some(a) = agents::get(&st.pool, user, r.agent).await?
-            && a.kind == Kind::Hermes
-        {
-            let key = agents::key(&st.pool, &st.secrets, user, a.id).await?;
-            hermes::stop(&st.desk.client, &hermes::Endpoint { base: &a.base_url, key: key.as_deref() }, &remote).await;
-        }
+        remote = r.remote.lock().ok().and_then(|g| g.run.clone());
+    }
+    // The stored run too: an ask a restart left behind, or one whose task
+    // ended before it was told.
+    let (agent, stored, word): (Option<Uuid>, Option<String>, String) =
+        sqlx::query_as("SELECT agent, remote_run, remote_status FROM agent_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&st.pool)
+            .await?;
+    let remote = remote.or(stored).filter(|_| !hermes::ended(&word));
+    if let (Some(remote), Some(a)) = (remote, agent)
+        && let Some(a) = agents::get(&st.pool, user, a).await?
+        && a.kind == Kind::Hermes
+    {
+        let key = agents::key(&st.pool, &st.secrets, user, a.id).await?;
+        release(st, run, &a, key.as_deref(), &remote).await;
     }
     sqlx::query(
         "UPDATE agent_runs SET status = 'stopped', note = CASE WHEN note = '' THEN $2 ELSE note END, finished_at = now() \
@@ -274,21 +411,38 @@ struct Job {
 enum Resume {
     Fresh,
     Answer(String),
+    /// Follow a Hermes run that is already going (after a restart), from
+    /// when the ask began.
+    Follow(String, jiff::Timestamp),
 }
 
+/// Starts the task of a run, unless one runs for it already.
 fn spawn(job: Job, resume: Resume) {
-    let (tx, _) = watch::channel(Live::default());
+    let since = match &resume {
+        Resume::Follow(_, t) => *t,
+        _ => jiff::Timestamp::now(),
+    };
+    let (tx, _) = watch::channel(Live { since, ..Live::default() });
     let live = Arc::new(tx);
-    let remote = Arc::new(std::sync::Mutex::new(None));
+    let remote: SharedRemote = Arc::default();
     let st = job.st.clone();
     let run = job.run;
     let agent = job.agent.id;
     let (live2, remote2) = (live.clone(), remote.clone());
     // Registered before the task runs, so a fast run can't finish first.
     let mut map = st.desk.running.lock().unwrap_or_else(|p| p.into_inner());
+    if map.contains_key(&run) {
+        return;
+    }
     let task = tokio::spawn(async move {
         let st = job.st.clone();
         let outcome = go(&job, &live2, &remote2, resume).await;
+        // Hermes always hears the end: a run it still holds is stopped.
+        let held = remote2.lock().ok().and_then(|r| r.run.clone().filter(|_| !hermes::ended(&r.status)));
+        if let Some(held) = held {
+            let w = release(&st, job.run, &job.agent, job.key.as_deref(), &held).await;
+            live2.send_modify(|l| l.remote = w);
+        }
         if let Err(e) = outcome {
             tracing::warn!(run = %job.run, error = %e, "agent run");
             let note = proposal::prose_of(&live2.borrow().note);
@@ -459,16 +613,11 @@ async fn load_transcript(st: &AppState, run: Uuid) -> Transcript {
 }
 
 /// The run itself; Err is a sentence for the panel.
-async fn go(
-    job: &Job,
-    live: &Arc<watch::Sender<Live>>,
-    remote: &Arc<std::sync::Mutex<Option<String>>>,
-    resume: Resume,
-) -> Result<(), String> {
+async fn go(job: &Job, live: &Arc<watch::Sender<Live>>, remote: &SharedRemote, resume: Resume) -> Result<(), String> {
     let mut scene = scene(job).await?;
     let mut t = match &resume {
         Resume::Fresh => Transcript::default(),
-        Resume::Answer(_) => load_transcript(&job.st, job.run).await,
+        Resume::Answer(_) | Resume::Follow(..) => load_transcript(&job.st, job.run).await,
     };
     if !t.lines.is_empty() {
         let lines = t.lines.clone();
@@ -512,7 +661,21 @@ struct Tally {
 }
 
 fn line(live: &watch::Sender<Live>, l: Line) {
-    live.send_modify(|x| x.lines.push(l));
+    live.send_modify(|x| {
+        x.progress = match &l {
+            Line::Tool(t) | Line::Refused(t) | Line::Declined(t) | Line::Result(t) => tools::cut(t, 80),
+        };
+        x.progress_at = Some(jiff::Timestamp::now());
+        x.lines.push(l);
+    });
+}
+
+/// The agent moved: its text, a tool, an event.
+fn moved(l: &mut Live, what: &str) {
+    l.progress_at = Some(jiff::Timestamp::now());
+    if l.progress != what {
+        l.progress = what.to_string();
+    }
 }
 
 fn tools_for(job: &Job) -> Tools {
@@ -541,6 +704,7 @@ async fn openai_loop(
             t.messages.push(json!({"role": "system", "content": prompt::system(&facts)}));
             t.messages.push(json!({"role": "user", "content": prompt::ask(&scene.ctx, &job.words)}));
         }
+        Resume::Follow(..) => return Err("This agent cannot be followed again.".into()),
         Resume::Answer(a) => {
             let call = t.pending_call.take().unwrap_or_default();
             t.messages
@@ -552,7 +716,12 @@ async fn openai_loop(
     let ep = openai::Endpoint { base: &job.agent.base_url, key: job.key.as_deref(), model: &job.agent.model };
     for round in 0..MAX_ROUNDS {
         let live_text = live.clone();
-        let mut on_text = move |s: &str| live_text.send_modify(|l| l.note.push_str(s));
+        let mut on_text = move |s: &str| {
+            live_text.send_modify(|l| {
+                l.note.push_str(s);
+                moved(l, "writing its answer");
+            })
+        };
         // Tools are offered until the last round, which must answer.
         let offer = if round + 1 < MAX_ROUNDS { tool_list.clone() } else { json!([]) };
         let turn = openai::chat(&job.st.desk.client, &ep, &t.messages, &offer, job.st.desk.waits, &mut on_text).await?;
@@ -1198,7 +1367,7 @@ async fn take_changes(
 async fn hermes_loop(
     job: &Job,
     live: &Arc<watch::Sender<Live>>,
-    remote: &Arc<std::sync::Mutex<Option<String>>>,
+    remote: &SharedRemote,
     scene: &mut Scene,
     t: &mut Transcript,
     tally: &mut Tally,
@@ -1218,24 +1387,53 @@ async fn hermes_loop(
             tally.question = None;
             format!("The traveler chose: {a}. Now give your proposals in the tabidachi block.")
         }
+        // Already sent, before a restart: follow the run Hermes has.
+        Resume::Follow(..) => String::new(),
     };
     let session = t.hermes_session.clone().ok_or("The Hermes session is gone.")?;
     let mut repaired = false;
+    let mut going = match resume {
+        Resume::Follow(run, _) => Some(run.clone()),
+        _ => None,
+    };
     loop {
-        t.messages.push(json!({"role": "user", "content": input}));
-        save_transcript(&job.st, job.run, t).await;
-        let run = hermes::start(client, &ep, &session, &input).await?;
+        let run = match going.take() {
+            Some(run) => run,
+            None => {
+                t.messages.push(json!({"role": "user", "content": input}));
+                save_transcript(&job.st, job.run, t).await;
+                hermes::start(client, &ep, &session, &input).await?
+            }
+        };
         if let Ok(mut r) = remote.lock() {
-            *r = Some(run.clone());
+            *r = Remote { run: Some(run.clone()), status: "queued".into() };
         }
+        let _ = sqlx::query("UPDATE agent_runs SET remote_run = $2, remote_status = 'queued' WHERE id = $1")
+            .bind(job.run)
+            .bind(&run)
+            .execute(&job.st.pool)
+            .await;
         let start_len = live.borrow().note.len();
-        let live2 = live.clone();
+        let (live2, remote2, pool, ask) = (live.clone(), remote.clone(), job.st.pool.clone(), job.run);
         let mut on = move |s: hermes::Step| match s {
-            hermes::Step::Text(x) => live2.send_modify(|l| l.note.push_str(x)),
-            hermes::Step::Tool(x) => live2.send_modify(|l| l.lines.push(Line::Tool(format!("Hermes used {x}")))),
-            hermes::Step::Declined(x) => live2.send_modify(|l| {
-                l.lines.push(Line::Declined(format!("Declined a command Hermes wanted to run: {}", tools::cut(x, 120))))
+            hermes::Step::Text(x) => live2.send_modify(|l| {
+                l.note.push_str(x);
+                moved(l, "writing its answer");
             }),
+            hermes::Step::Tool(x) => line(&live2, Line::Tool(format!("Hermes used {x}"))),
+            hermes::Step::Declined(x) => {
+                line(&live2, Line::Declined(format!("Declined a command Hermes wanted to run: {}", tools::cut(x, 120))))
+            }
+            hermes::Step::Event(e) => live2.send_modify(|l| moved(l, event_words(e))),
+            hermes::Step::Status(state) => {
+                let w = state.word().to_string();
+                if let Ok(mut r) = remote2.lock() {
+                    r.status = w.clone();
+                }
+                let (pool, w2) = (pool.clone(), w.clone());
+                tokio::spawn(async move { set_remote(&pool, ask, &w2).await });
+                live2.send_modify(|l| l.remote = w);
+            }
         };
         let text = hermes::follow(client, &ep, &run, job.st.desk.waits, &mut on).await?;
         // The note shows what Hermes said, block hidden.
@@ -1296,6 +1494,18 @@ async fn hermes_loop(
                 reasons.join(" ")
             )
         };
+    }
+}
+
+/// A Hermes event as progress words.
+fn event_words(e: &str) -> &'static str {
+    match e {
+        "tool.completed" => "a tool finished",
+        "reasoning.available" | "message.interim" => "thinking",
+        "subagent.start" | "subagent.complete" => "a helper agent worked",
+        "approval.responded" => "an approval was answered",
+        "run.queued" | "run.steered" | "run.stopping" => "Hermes changed the run",
+        _ => "working",
     }
 }
 

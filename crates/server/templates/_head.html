@@ -24,7 +24,8 @@
         <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
       </form>
     </details>
-    <a class="quiet-button" href="/trips/{{ t.id }}?ask=trip" hx-get="/trips/{{ t.id }}/ask?focus=trip" hx-target="#sheet" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
+    <a class="quiet-button" href="/trips/{{ t.id }}?ask=trip" hx-get="/trips/{{ t.id }}/ask?focus=trip" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{% call icons::icon("sparkle") %}{% endcall %}Ask</a>
+    <a class="quiet-button" href="/trips/{{ t.id }}/preview" hx-boost="false">{% call icons::icon("eye") %}{% endcall %}Preview</a>
     <a class="quiet-button" href="/trips/{{ t.id }}?share=1" hx-get="/trips/{{ t.id }}/share" hx-target="#sheet" hx-push-url="false">{% call icons::icon("link") %}{% endcall %}Share</a>
     <details class="edit trip-more">
       <summary class="quiet-button">{% call icons::icon("more") %}{% endcall %}More</summary>

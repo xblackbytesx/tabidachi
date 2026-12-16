@@ -116,6 +116,13 @@
   document.addEventListener("click", function (e) {
     var a = e.target.closest("[data-close-sheet]");
     if (a && closeSheet()) e.preventDefault();
+    // The agent panel as an overlay (below 72rem): put it to rest.
+    var d = e.target.closest("[data-close-desk]");
+    var desk = d && d.closest(".desk");
+    if (desk) {
+      desk.setAttribute("data-resting", "");
+      e.preventDefault();
+    }
   });
 
   // In-place editors are <details class="edit">: one open at a time, the
@@ -138,7 +145,10 @@
       if (s) s.focus();
       return;
     }
-    closeSheet();
+    if (closeSheet()) return;
+    // Below 72rem the agent panel is an overlay too.
+    var desk = document.querySelector("#desk .desk:not([data-resting])");
+    if (desk && window.matchMedia("(max-width: 71.99rem)").matches) desk.setAttribute("data-resting", "");
   });
 
   // Dragging a plan, or an idea from a stop's board, onto a day (a
@@ -231,7 +241,10 @@
         var now = document.getElementById(el.id) || el;
         var panel = now.getAttribute("data-run-panel");
         if (!window.htmx) { window.location.reload(); return; }
-        if (panel && document.getElementById("sheet")) window.htmx.ajax("GET", panel, { target: "#sheet" });
+        // The agent column again, unless its overlay was put to rest.
+        if (panel && document.querySelector("#desk .desk:not([data-resting])")) {
+          window.htmx.ajax("GET", panel, { target: "#desk", swap: "outerHTML" });
+        }
         var trip = document.getElementById("itinerary");
         if (trip) window.htmx.ajax("GET", window.location.pathname, { target: "#itinerary", select: "#itinerary", swap: "outerHTML" });
       });

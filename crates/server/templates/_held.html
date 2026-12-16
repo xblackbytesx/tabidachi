@@ -1,0 +1,11 @@
+{%- import "_icons.html" as icons -%}
+{#- An ask Hermes still runs, in the list shown when Hermes is full.
+    Expects `h` (HeldView) and `stopped`. -#}
+<li class="row held-run" id="held-{{ h.id }}">
+  <div class="row-main"><span class="row-title">{{ h.ask }}</span><span class="meta">{{ h.trip_title }} · {% if stopped %}Stop sent. {% endif %}{{ h.says }}</span></div>
+  {% if !stopped %}
+  <form method="post" action="/trips/{{ h.trip }}/runs/{{ h.id }}/release" hx-post="/trips/{{ h.trip }}/runs/{{ h.id }}/release" hx-target="closest li" hx-swap="outerHTML">
+    <button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Stop</button>
+  </form>
+  {% endif %}
+</li>

@@ -26,6 +26,35 @@
 - Idea photos are searched with the area ("Butchart Gardens, British
   Columbia"), so namesakes elsewhere are found less often.
 
+### Trip layout, Preview
+
+- The agent has its own column beside the trip on a wide screen, with the
+  ask going or the panel for the tab you are on. Fold it into a small rail
+  (a dot shows while an ask works); it stays as you left it. Narrower
+  screens keep the panel as an overlay when you ask.
+- Centered or full width: Centered shows the days one under another in a
+  readable column, Full keeps the day grid. Toggle it beside the view
+  tabs or in Settings, Look; it is remembered.
+- Preview: the trip as it stands, without tools, ideas, proposals or
+  suggestions.
+
+### Stuck asks
+
+- A running ask shows how long it has worked and its last progress
+  ("last progress 40 min ago: Hermes used web_search"), and what Hermes
+  says about the run. There is still no time limit.
+- When Hermes says a run ended, or no longer knows it (it restarted), the
+  ask ends with that instead of waiting forever.
+- Asking while another ask runs on the trip shows that ask, wherever it
+  was asked, with Stop it and send mine, Stop it and Open it.
+- Hermes is told to stop its run whenever an ask ends early, so a
+  forgotten run no longer blocks the next ask. After Stop, the panel says
+  when Hermes has not let go yet, with Check again.
+- When Hermes refuses because it runs as many asks as it allows, the
+  panel lists the asks it still runs for you, each with Stop.
+- A Hermes ask survives a Tabidachi restart and a dropped connection: it
+  follows the same Hermes run again.
+
 ### Who is going, Maybe
 
 - Must see and Nice to see, apart. Must-sees are firm: agents plan around

@@ -20,10 +20,10 @@ use tabidachi_core::trip::Trip;
 use uuid::Uuid;
 
 use super::session::WebUser;
-use super::trip::{Sheet, SheetPart};
 use super::{Nav, html, is_htmx};
 use crate::AppState;
 use crate::desk::agents::{self, Agent};
+use crate::desk::hermes;
 use crate::desk::run::{self, Line, Live, Question, StartError, Transcript};
 use crate::error::Error;
 use crate::trips;
@@ -63,6 +63,110 @@ pub struct RunView {
     pub when: String,
     /// The panel's address, fetched again when the run ends.
     pub panel: String,
+    /// While it runs: "Working 1 h 12 min · last progress 40 min ago: ...".
+    pub working: String,
+    /// What Hermes last said about its run, as a sentence; empty for none.
+    pub remote: String,
+    /// Hermes still holds the run after the ask ended: offer "Check again".
+    pub held: bool,
+}
+
+/// An ask Hermes still runs for this person, listed when Hermes is full.
+pub struct HeldView {
+    pub trip: Uuid,
+    pub id: Uuid,
+    pub ask: String,
+    pub trip_title: String,
+    pub says: &'static str,
+}
+
+#[derive(Template)]
+#[template(path = "_held.html")]
+pub struct HeldPart {
+    pub h: HeldView,
+    pub stopped: bool,
+}
+
+/// The agent column (AGENTS.md, "Trip layout plan"): from 72rem a third
+/// column on a trip, folded to a rail on request; narrower, the panel is
+/// an overlay shown only when asked for (`resting` hides it there).
+pub struct DeskView {
+    pub trip: Uuid,
+    pub open: bool,
+    pub resting: bool,
+    /// An ask is working or waiting for an answer on the trip: the rail's dot.
+    pub busy: bool,
+    pub s: Option<AskSheet>,
+}
+
+#[derive(Template)]
+#[template(path = "_desk.html")]
+pub struct DeskPart {
+    pub d: DeskView,
+}
+
+/// Whether an ask is working or waiting on the trip, and on what.
+async fn going(st: &AppState, trip: Uuid) -> Result<Option<(String, Option<Uuid>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT focus_kind, focus_id FROM agent_runs WHERE trip = $1 AND status IN ('running', 'asking') \
+         ORDER BY started_at DESC LIMIT 1",
+    )
+    .bind(trip)
+    .fetch_optional(&st.pool)
+    .await
+}
+
+/// The column as an answer to an explicit ask: open and shown.
+async fn shown(st: &AppState, trip: Uuid, sheet: AskSheet) -> Page {
+    let busy = going(st, trip).await?.is_some();
+    html(DeskPart { d: DeskView { trip, open: true, resting: false, busy, s: Some(sheet) } })
+}
+
+/// The column as the trip page opens it: the ask that is going, else the
+/// tab's panel, resting (an overlay below 72rem only when asked for).
+pub async fn resting(st: &AppState, user: &WebUser, trip: &Trip, tab: &str, open: bool) -> Result<DeskView, Error> {
+    let going = going(st, trip.id).await?;
+    let focus = going.as_ref().and_then(|(k, on)| Focus::parse(k, *on)).unwrap_or(match tab {
+        "wishlist" => Focus::Wishlist,
+        "route" => Focus::Route,
+        _ => Focus::Trip,
+    });
+    let s = ask_sheet(st, user, trip, focus, None, None).await?;
+    Ok(DeskView { trip: trip.id, open, resting: true, busy: going.is_some(), s })
+}
+
+#[derive(Deserialize)]
+pub struct FoldForm {
+    open: Option<String>,
+}
+
+/// Open or fold the column; remembered on the account.
+pub async fn fold(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(f): Form<FoldForm>,
+) -> Page {
+    let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
+    let open = f.open.as_deref() == Some("1");
+    sqlx::query("UPDATE users SET desk_open = $2 WHERE id = $1")
+        .bind(user.account.id)
+        .bind(open)
+        .execute(&st.pool)
+        .await?;
+    if !is_htmx(&headers) {
+        return Ok(Redirect::to(&format!("/trips/{id}")).into_response());
+    }
+    let tab = super::trip::tab_name(&headers, &trip);
+    html(DeskPart { d: resting(&st, &user, &trip, tab, open).await? })
+}
+
+/// The ask in the way of a new one, with what to do about it.
+pub struct Blocked {
+    pub run: RunView,
+    /// Where it was asked: "the Wishlist".
+    pub place: &'static str,
 }
 
 #[derive(Template)]
@@ -89,6 +193,12 @@ pub struct AskSheet {
     pub presets: Vec<String>,
     pub run: Option<RunView>,
     pub earlier: Vec<RunRow>,
+    /// An ask refused because another runs: that one, and the words.
+    pub blocked: Option<Box<Blocked>>,
+    pub words: String,
+    /// Hermes was full: the asks it still runs for this person. None when
+    /// the shown run was not refused for that.
+    pub held: Option<Vec<HeldView>>,
 }
 
 pub struct AgentInfo {
@@ -209,12 +319,26 @@ fn about(trip: &Trip, focus: Focus) -> Option<(String, Vec<String>)> {
     })
 }
 
-type RunDbRow =
-    (Uuid, String, String, String, Option<String>, String, Option<Value>, jiff_sqlx::Timestamp, String, Option<Uuid>);
+#[derive(sqlx::FromRow)]
+struct RunDbRow {
+    id: Uuid,
+    agent_name: String,
+    ask: String,
+    status: String,
+    error: Option<String>,
+    note: String,
+    question: Option<Value>,
+    started_at: jiff_sqlx::Timestamp,
+    focus_kind: String,
+    focus_id: Option<Uuid>,
+    agent: Option<Uuid>,
+    remote_status: String,
+}
 
 async fn run_rows(st: &AppState, trip: Uuid, focus: Focus) -> Result<Vec<RunDbRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, agent_name, ask, status, error, note, question, started_at, focus_kind, focus_id FROM agent_runs \
+        "SELECT id, agent_name, ask, status, error, note, question, started_at, focus_kind, focus_id, agent, \
+         remote_status FROM agent_runs \
          WHERE trip = $1 AND focus_kind = $2 AND focus_id IS NOT DISTINCT FROM $3 ORDER BY started_at DESC, id LIMIT 12",
     )
     .bind(trip)
@@ -224,22 +348,92 @@ async fn run_rows(st: &AppState, trip: Uuid, focus: Focus) -> Result<Vec<RunDbRo
     .await
 }
 
+async fn run_row(st: &AppState, run: Uuid) -> Result<Option<RunDbRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, agent_name, ask, status, error, note, question, started_at, focus_kind, focus_id, agent, \
+         remote_status FROM agent_runs WHERE id = $1",
+    )
+    .bind(run)
+    .fetch_optional(&st.pool)
+    .await
+}
+
+/// "12 min", "1 h 12 min", "less than a minute".
+fn span(from: jiff::Timestamp, to: jiff::Timestamp) -> String {
+    let m = to.duration_since(from).as_secs().max(0) / 60;
+    match m {
+        0 => "less than a minute".into(),
+        1..60 => format!("{m} min"),
+        _ if m % 60 == 0 => format!("{} h", m / 60),
+        _ => format!("{} h {} min", m / 60, m % 60),
+    }
+}
+
+/// The progress line of a run going on.
+fn working(l: &Live, now: jiff::Timestamp) -> String {
+    let long = span(l.since, now);
+    match l.progress_at {
+        None => format!("Working {long} · nothing from the agent yet"),
+        Some(at) if l.progress.is_empty() => format!("Working {long} · last progress {} ago", span(at, now)),
+        Some(at) => format!("Working {long} · last progress {} ago: {}", span(at, now), l.progress),
+    }
+}
+
+/// What Hermes last said, for an ask that ended: empty unless Hermes still
+/// holds the run (`held`) or stopped it after a Stop.
+fn after_end(status: &str, word: &str) -> (String, bool) {
+    if word.is_empty() || status == "running" {
+        return (String::new(), false);
+    }
+    if !hermes::ended(word) {
+        return (
+            format!(
+                "Hermes has not let go of this run yet. {} It may be inside a model call; if it stays this way, \
+                 restarting Hermes ends it.",
+                hermes::says(word)
+            ),
+            true,
+        );
+    }
+    match (status, word) {
+        ("stopped", "cancelled" | "interrupted") => ("Hermes stopped it too.".into(), false),
+        _ => (String::new(), false),
+    }
+}
+
+fn place_of(kind: &str) -> &'static str {
+    match kind {
+        "trip" => "the whole trip",
+        "route" => "the Route",
+        "wishlist" => "the Wishlist",
+        "draft" => "the first draft",
+        "stop" => "a stop",
+        "day" => "a day",
+        _ => "a plan",
+    }
+}
+
 fn when(t: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
     t.to_zoned_datetime(tz.clone()).strftime("%-d %b, %H:%M").to_string()
 }
 
 fn view_of(st: &AppState, trip: Uuid, row: &RunDbRow, tz: &jiff::tz::TimeZone) -> RunView {
-    let (id, agent, ask, status, error, note, question, started, kind, on) = row;
+    let RunDbRow { id, agent_name, ask, status, error, note, question, started_at, focus_kind, focus_id, .. } = row;
     let live: Option<Live> = st.desk.running.lock().ok().and_then(|m| m.get(id).map(|r| r.live.borrow().clone()));
     let q: Option<Question> = question.clone().and_then(|q| serde_json::from_value(q).ok());
     let (text, lines) = match &live {
         Some(l) => (l.note.clone(), l.lines.clone()),
         None => (note.clone(), Vec::new()),
     };
+    let going = live.as_ref().filter(|_| status == "running");
+    let (remote, held) = match going {
+        Some(l) => (hermes::says(&l.remote).to_string(), false),
+        None => after_end(status, &row.remote_status),
+    };
     RunView {
         trip,
         id: *id,
-        agent: agent.clone(),
+        agent: agent_name.clone(),
         ask: ask.clone(),
         status: status.clone(),
         status_label: status_label(status),
@@ -251,10 +445,40 @@ fn view_of(st: &AppState, trip: Uuid, row: &RunDbRow, tz: &jiff::tz::TimeZone) -
             answers: q.answers.into_iter().enumerate().collect(),
             question: q.question,
         }),
-        live: live.is_some() && status == "running",
-        when: when(started.to_jiff(), tz),
-        panel: panel_url(trip, kind, *on, *id),
+        live: going.is_some(),
+        when: when(started_at.to_jiff(), tz),
+        panel: panel_url(trip, focus_kind, *focus_id, *id),
+        working: going.map(|l| working(l, jiff::Timestamp::now())).unwrap_or_default(),
+        remote,
+        held,
     }
+}
+
+/// The asks Hermes still runs for this person on an agent, as Hermes
+/// says now; those it no longer holds are marked so.
+async fn held_by(st: &AppState, user: Uuid, agent: Uuid) -> Result<Vec<HeldView>, Error> {
+    let Some(a) = agents::get(&st.pool, user, agent).await? else { return Ok(Vec::new()) };
+    let key = agents::key(&st.pool, &st.secrets, user, a.id).await?;
+    let ep = hermes::Endpoint { base: &a.base_url, key: key.as_deref() };
+    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT r.id, r.trip, r.ask, t.title, r.remote_run FROM agent_runs r JOIN trips t ON t.id = r.trip \
+         WHERE r.user_id = $1 AND r.agent = $2 AND r.remote_run IS NOT NULL \
+         AND r.remote_status NOT IN ('completed', 'failed', 'cancelled', 'interrupted', 'gone') \
+         ORDER BY r.started_at DESC LIMIT 10",
+    )
+    .bind(user)
+    .bind(agent)
+    .fetch_all(&st.pool)
+    .await?;
+    let mut out = Vec::new();
+    for (id, trip, ask, trip_title, remote) in rows {
+        let Ok(state) = hermes::status(&st.desk.client, &ep, &remote).await else { continue };
+        run::set_remote(&st.pool, id, state.word()).await;
+        if let hermes::State::Active(w) = &state {
+            out.push(HeldView { trip, id, ask, trip_title, says: hermes::says(w) });
+        }
+    }
+    Ok(out)
 }
 
 /// The lines of a finished run come from its transcript.
@@ -283,11 +507,20 @@ pub async fn ask_sheet(
     let tz = &user.account.tz;
     let rows = run_rows(st, trip.id, focus).await?;
     // The run shown: the one asked for, else one still going or waiting.
-    let current =
-        rows.iter().find(|r| Some(r.0) == run).or_else(|| rows.iter().find(|r| r.3 == "running" || r.3 == "asking"));
+    let current = rows
+        .iter()
+        .find(|r| Some(r.id) == run)
+        .or_else(|| rows.iter().find(|r| r.status == "running" || r.status == "asking"));
     let run_view = match current {
         Some(r) => Some(with_lines(st, user.account.id, view_of(st, trip.id, r, tz)).await),
         None => None,
+    };
+    let held = match current {
+        Some(r) if r.error.as_deref().is_some_and(|e| e.starts_with(hermes::FULL)) => match r.agent {
+            Some(a) => Some(held_by(st, user.account.id, a).await?),
+            None => Some(Vec::new()),
+        },
+        _ => None,
     };
     let shown = run_view.as_ref().map(|r| r.id);
     Ok(Some(AskSheet {
@@ -304,15 +537,18 @@ pub async fn ask_sheet(
         run: run_view,
         earlier: rows
             .iter()
-            .filter(|r| Some(r.0) != shown)
+            .filter(|r| Some(r.id) != shown)
             .map(|r| RunRow {
-                id: r.0,
-                ask: r.2.clone(),
-                agent: r.1.clone(),
-                status_label: status_label(&r.3),
-                when: when(r.7.to_jiff(), tz),
+                id: r.id,
+                ask: r.ask.clone(),
+                agent: r.agent_name.clone(),
+                status_label: status_label(&r.status),
+                when: when(r.started_at.to_jiff(), tz),
             })
             .collect(),
+        blocked: None,
+        words: String::new(),
+        held,
     }))
 }
 
@@ -358,7 +594,7 @@ pub async fn panel(
     }
     let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
     let sheet = ask_sheet(&st, &user, &trip, focus, q.agent, q.run).await?.ok_or(Error::NotFound)?;
-    html(SheetPart { sheet: Some(Sheet::Ask(sheet)) })
+    shown(&st, id, sheet).await
 }
 
 async fn answer_panel(
@@ -374,13 +610,16 @@ async fn answer_panel(
     }
     let t = trips::owned(&st.pool, user.account.id, trip).await?.ok_or(Error::NotFound)?;
     let sheet = ask_sheet(st, user, &t, focus, None, run).await?.ok_or(Error::NotFound)?;
-    html(SheetPart { sheet: Some(Sheet::Ask(sheet)) })
+    shown(st, trip, sheet).await
 }
 
 fn start_error(e: StartError) -> Error {
     match e {
         StartError::NotFound => Error::NotFound,
         StartError::Refused(m) => Error::BadRequest(m),
+        StartError::Busy(_) => {
+            Error::BadRequest("An agent is already working on this trip; wait for it or stop it.".into())
+        }
         StartError::Db(e) => Error::Db(e),
     }
 }
@@ -396,8 +635,98 @@ pub async fn ask(
     let focus = focus_of(f.get("focus").map(String::as_str).unwrap_or(""), on)?;
     let agent = f.get("agent").and_then(|v| v.parse().ok());
     let words = f.get("words").map(String::as_str).unwrap_or("");
-    let run = run::start(&st, user.account.id, id, agent, focus, words).await.map_err(start_error)?;
+    match run::start(&st, user.account.id, id, agent, focus, words).await {
+        Ok(run) => answer_panel(&st, &user, &headers, id, focus, Some(run)).await,
+        Err(StartError::Busy(other)) => blocked_panel(&st, &user, &headers, id, focus, agent, words, other).await,
+        Err(e) => Err(start_error(e)),
+    }
+}
+
+/// The panel when an ask is refused because another runs on the trip:
+/// that ask, with Stop it and Stop it and send mine.
+#[allow(clippy::too_many_arguments)]
+async fn blocked_panel(
+    st: &AppState,
+    user: &WebUser,
+    headers: &HeaderMap,
+    trip: Uuid,
+    focus: Focus,
+    agent: Option<Uuid>,
+    words: &str,
+    other: Uuid,
+) -> Page {
+    if !is_htmx(headers) {
+        return Ok(Redirect::to(&page_url(trip, focus, Some(other))).into_response());
+    }
+    let t = trips::owned(&st.pool, user.account.id, trip).await?.ok_or(Error::NotFound)?;
+    let mut sheet = ask_sheet(st, user, &t, focus, agent, None).await?.ok_or(Error::NotFound)?;
+    if let Some(row) = run_row(st, other).await? {
+        let place = place_of(&row.focus_kind);
+        let v = view_of(st, trip, &row, &user.account.tz);
+        // Shown once, in the notice, not again below it.
+        if sheet.run.as_ref().is_some_and(|r| r.id == other) {
+            sheet.run = None;
+        }
+        sheet.blocked = Some(Box::new(Blocked { run: v, place }));
+    }
+    sheet.words = words.to_string();
+    shown(st, trip, sheet).await
+}
+
+/// Stops the ask in the way, then sends the new words; nothing queues.
+pub async fn stop_and_ask(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+    Form(f): Form<HashMap<String, String>>,
+) -> Page {
+    run_focus(&st, user.account.id, id, run).await?;
+    let on = f.get("on").and_then(|v| v.parse().ok());
+    let focus = focus_of(f.get("focus").map(String::as_str).unwrap_or(""), on)?;
+    let agent = f.get("agent").and_then(|v| v.parse().ok());
+    let words = f.get("words").map(String::as_str).unwrap_or("");
+    run::stop(&st, user.account.id, id, run).await?;
+    match run::start(&st, user.account.id, id, agent, focus, words).await {
+        Ok(new) => answer_panel(&st, &user, &headers, id, focus, Some(new)).await,
+        Err(StartError::Busy(other)) => blocked_panel(&st, &user, &headers, id, focus, agent, words, other).await,
+        Err(e) => Err(start_error(e)),
+    }
+}
+
+/// Asks Hermes again how a run it held is.
+pub async fn check(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let focus = run_focus(&st, user.account.id, id, run).await?;
+    run::check(&st, user.account.id, id, run).await?;
     answer_panel(&st, &user, &headers, id, focus, Some(run)).await
+}
+
+/// Stop for an ask in the list of what Hermes still runs: answers with
+/// its row, as Hermes now says.
+pub async fn release(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, run)): Path<(Uuid, Uuid)>,
+) -> Page {
+    let focus = run_focus(&st, user.account.id, id, run).await?;
+    run::stop(&st, user.account.id, id, run).await?;
+    if !is_htmx(&headers) {
+        return Ok(Redirect::to(&page_url(id, focus, Some(run))).into_response());
+    }
+    let row: (String, String, String) = sqlx::query_as(
+        "SELECT r.ask, t.title, r.remote_status FROM agent_runs r JOIN trips t ON t.id = r.trip WHERE r.id = $1",
+    )
+    .bind(run)
+    .fetch_one(&st.pool)
+    .await?;
+    let says = if hermes::ended(&row.2) { "Hermes let go of it." } else { hermes::says(&row.2) };
+    html(HeldPart { h: HeldView { trip: id, id: run, ask: row.0, trip_title: row.1, says }, stopped: true })
 }
 
 async fn run_focus(st: &AppState, user: Uuid, trip: Uuid, run: Uuid) -> Result<Focus, Error> {
@@ -414,15 +743,22 @@ async fn run_focus(st: &AppState, user: Uuid, trip: Uuid, run: Uuid) -> Result<F
     focus_of(&k, on)
 }
 
+/// Stop. From the notice of an ask in the way, `focus` and `on` name the
+/// panel to answer with (the one the new ask came from).
 pub async fn stop(
     State(st): State<AppState>,
     user: WebUser,
     headers: HeaderMap,
     Path((id, run)): Path<(Uuid, Uuid)>,
+    Form(f): Form<HashMap<String, String>>,
 ) -> Page {
-    let focus = run_focus(&st, user.account.id, id, run).await?;
+    let own = run_focus(&st, user.account.id, id, run).await?;
     run::stop(&st, user.account.id, id, run).await?;
-    answer_panel(&st, &user, &headers, id, focus, Some(run)).await
+    let back = f.get("focus").and_then(|k| focus_of(k, f.get("on").and_then(|v| v.parse().ok())).ok());
+    match back {
+        Some(focus) if focus != own => answer_panel(&st, &user, &headers, id, focus, None).await,
+        _ => answer_panel(&st, &user, &headers, id, own, Some(run)).await,
+    }
 }
 
 pub async fn answer(
@@ -444,8 +780,8 @@ pub async fn answer(
 pub async fn events(State(st): State<AppState>, user: WebUser, Path((id, run)): Path<(Uuid, Uuid)>) -> Page {
     run_focus(&st, user.account.id, id, run).await?;
     let rx = st.desk.running.lock().ok().and_then(|m| m.get(&run).map(|r| r.live.subscribe()));
-    let base = sqlx::query_as::<_, (String, String, String, Option<Uuid>)>(
-        "SELECT agent_name, ask, focus_kind, focus_id FROM agent_runs WHERE id = $1",
+    let base = sqlx::query_as::<_, (String, String, String, Option<Uuid>, jiff_sqlx::Timestamp)>(
+        "SELECT agent_name, ask, focus_kind, focus_id, started_at FROM agent_runs WHERE id = $1",
     )
     .bind(run)
     .fetch_one(&st.pool)
@@ -464,8 +800,11 @@ pub async fn events(State(st): State<AppState>, user: WebUser, Path((id, run)): 
             error: None,
             question: None,
             live: true,
-            when: when(jiff::Timestamp::now(), &tz),
+            when: when(base.4.to_jiff(), &tz),
             panel: panel_url(id, &base.2, base.3, run),
+            working: working(l, jiff::Timestamp::now()),
+            remote: hermes::says(&l.remote).to_string(),
+            held: false,
         };
         RunPart { r: v }.render().unwrap_or_default()
     };
@@ -478,9 +817,13 @@ pub async fn events(State(st): State<AppState>, user: WebUser, Path((id, run)): 
             let Some(mut rx) = rx else {
                 return Some((Ok::<_, Infallible>(Event::default().event("done").data("done")), (None, true)));
             };
-            // Coalesce bursts of tokens into one update.
+            // Coalesce bursts of tokens into one update; render again now
+            // and then even without news, so "last progress" stays true.
             tokio::time::sleep(Duration::from_millis(200)).await;
-            let changed = rx.changed().await;
+            let changed = match tokio::time::timeout(Duration::from_secs(30), rx.changed()).await {
+                Ok(c) => c,
+                Err(_) => Ok(()),
+            };
             let l = rx.borrow_and_update().clone();
             if changed.is_err() || l.done {
                 return Some((Ok(Event::default().event("done").data("done")), (None, true)));

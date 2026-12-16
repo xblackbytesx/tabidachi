@@ -38,8 +38,11 @@ choice as recommended, and built the same day, see "Milestone 7
 with the owner's own agents) is the owner's. Confirmations and MCP are
 milestone 8. Milestone 7 additions (who is going, Maybe) approved and
 built the same day, see "Milestone 7 additions (built)".
-Stuck asks (see and stop them, ask again) drafted 2026-12-15, choices
-unanswered, see "Stuck asks plan".**
+Stuck asks (see and stop them, ask again) approved 2026-12-15, every
+choice as recommended, and built 2026-12-16, see "Stuck asks (built)".
+Trip layout (the agent column, centered or full, Preview) approved
+2026-12-16, every choice as recommended, and built the same day, see
+"Trip layout (built)".**
 
 ## Why a second version
 
@@ -658,6 +661,115 @@ versions publish `latest` to the same image), a `workflow_dispatch` run
 of the release workflow for a `ci-test` image to try on a staging
 instance, CI's `cargo deny`, the exit criteria of milestones 2-4, and the
 CHANGELOG's date.
+
+## Trip layout (built 2026-12-16)
+
+Built from "Trip layout plan", every choice as recommended, plus Preview.
+
+- **Store**: `0010_layout.sql` adds `users.desk_open` (default true) and
+  `users.trip_width` (`centered` by default, or `full`).
+- **The agent column** (`_desk.html`, `#desk`): on a trip page the ask
+  panel lives in its own host, apart from `#sheet` (the editors). At rest
+  it shows the ask going on the trip, else the tab's panel (Wishlist,
+  Route, the whole trip on Days); switching tabs refreshes it
+  (`hx-select-oob`). Every ask link and panel form targets `#desk`
+  (outerHTML). From 72rem it is a sticky column (26rem) beside the trip;
+  its close button folds it (`POST /trips/{id}/desk`, remembered) into a
+  3rem rail with an Ask button and a dot while an ask is working or
+  waiting. An explicit ask shows the column even when folded, without
+  changing the saved choice. Below 72rem the panel is the old overlay
+  (bottom sheet on a phone), shown only when asked for; its close and
+  Escape put it to rest. When a run ends the column is fetched again
+  unless its overlay was closed.
+- **Centered or full**: a toggle beside the view tabs (from 56rem; `POST
+  /trips/{id}/layout`) and both switches in Settings, Look (`POST
+  /settings/layout`). Centered puts the head, tabs and days in one 48rem
+  column, days one under another; Full is the old width and day grid.
+- **Preview**: `GET /trips/{id}/preview`, a Preview button on the trip
+  head. The share view's markup for the owner (no tabs, tools, ideas,
+  proposals or Maybe; private values masked in chips as on a share link;
+  the owner's own maps and covers), the account's theme and width, and a
+  bar with Back to the trip. Print stays in the head, as on a share link.
+- **Tests**: `desk_pg` checks the column at rest and open by default,
+  fold and its memory, an ask showing it while folded, the width switch
+  and the Settings form, and the preview without tools, ideas, proposals
+  or the column (and refused to others). 137 tests; clippy clean.
+- **Checked in headless Chromium** (2026-12-16) at 1440, 1024 and 390 px
+  against an imported trip and a scripted Hermes: the column at rest and
+  with a run streaming, folded with the dot, Full folded and open, the
+  choices kept after a reload, the preview; at 1024 and 390 the overlay on
+  Ask and closed again. Nothing wider than the viewport, no console
+  errors. Found and fixed on the way: long presets widened the column, and
+  the preview kept the column's grid.
+
+Differences from the plan:
+
+1. The rail's Ask button opens the column with the tab's panel; asks on a
+   stop, a day or a plan open it with theirs.
+2. The width toggle is hidden below 56rem, where both look the same.
+3. Preview masks private values, as a share link does; reveal them in
+   the editor.
+
+## Stuck asks (built 2026-12-16)
+
+Built from "Stuck asks plan", every choice as recommended (approved
+2026-12-15): a Hermes run is followed again after a restart and after a
+dropped stream, and the refusal offers "Stop it and send mine". No new
+deadline anywhere: what ends a wait is Hermes saying the run ended or that
+it no longer knows it.
+
+- **Store**: `0009_remote_run.sql` adds `agent_runs.remote_run` (Hermes's
+  run id, saved as soon as Hermes starts it) and `remote_status` (Hermes's
+  word when last heard: `queued`, `running`, `waiting_for_approval`,
+  `stopping`, `completed`, `failed`, `cancelled`, `interrupted`, or `gone`).
+- **Hermes client**: `status` reads `GET /v1/runs/{id}` (404 is `gone`).
+  `follow` asks for it after `Waits::status_every` (60 s) with no event
+  (keepalives are not progress), and when a connection drops or stays
+  silent; while Hermes says the run goes on it connects again after
+  `Waits::reconnect` (10 s) with `Last-Event-ID`, skipping events already
+  seen. "Hermes went quiet" no longer fails an ask. A 429 on start reads
+  "Hermes is running as many asks as it takes at once (...)".
+- **Hermes always hears the end**: an ask that ends any way but done
+  (Stop, an error, an answer that does not read) sends Hermes Stop for a
+  run it may still hold, then stores Hermes's answer. At start
+  (`settle_all`) and whenever a trip is opened (`settle`), an ask a
+  restart left running follows its Hermes run again from the start of its
+  replay; other asks a restart left behind fail as before.
+- **The panel**: a running ask shows "Working 1 h 12 min · last progress
+  40 min ago: Hermes used web_search" and Hermes's word ("Hermes says it
+  is running."), rendered again at least every 30 s. After Stop or a
+  failure, an ask whose run Hermes still holds says so ("Hermes has not
+  let go of this run yet. Hermes is stopping it. It may be inside a model
+  call; if it stays this way, restarting Hermes ends it.") with **Check
+  again**; once Hermes lets go after a Stop: "Hermes stopped it too."
+- **The refusal**: a new ask while another runs on the trip shows that
+  ask in the panel the new one came from (where it was asked, when, its
+  progress line and Hermes's word) with **Stop it and send mine**, **Stop
+  it** and **Open it**; the typed words stay in the box.
+- **Hermes is full**: an ask refused with a 429 lists, under "What Hermes
+  still runs for you", this person's asks on that agent Hermes still
+  holds (asked of Hermes now), each with Stop; runs started elsewhere
+  cannot be listed, and the panel says so.
+- **Tests**: `desk_pg` gains `stuck_asks_are_seen_stopped_and_followed_again`
+  against a stand-in Hermes that hangs, holds a stopped run, forgets a
+  run, drops a stream halfway, answers 500, refuses with 429, and keeps a
+  run across a simulated restart. 137 tests in all; clippy clean.
+- **Checked in headless Chromium** (2026-12-16) against a scripted Hermes
+  at 1280 and 390 px: the progress line and Hermes's word after a quiet
+  minute, the refusal on the draft panel, Stop it and send mine, the held
+  run with Check again; nothing wider than the viewport, no console
+  errors.
+
+Differences from the plan:
+
+1. Check again also shows after a failure, not only after Stop: Tabidachi
+   stops Hermes's run then too.
+2. The refusal also offers **Open it** (the panel of the ask in the way).
+3. A run followed again after a restart is checked against the trip as it
+   is then; an answer that names what changed meanwhile is refused per
+   item, as any answer is.
+4. Model endpoints gain the progress line and the refusal; their streams
+   cannot be resumed, so a restart still fails them, as before.
 
 ## Milestone 7 additions (built 2026-12-15)
 
@@ -1283,7 +1395,72 @@ want".
 Tables: `ideas.group text default ''`, status check gains `maybe`
 (`0008_maybe.sql`); `brief.children_count` in the JSON. Ships in 2.2.0.
 
-## Stuck asks plan: see them, stop them, ask again (drafted 2026-12-15 from the owner's feedback; choices unanswered)
+## Trip layout plan: the agent column, centered or full (drafted 2026-12-16 from the owner's feedback; approved 2026-12-16, every choice as recommended, plus Preview (item 6); built the same day, see "Trip layout (built)")
+
+**Why.** The owner: keep the agent at hand in a third column on the
+right instead of a popover, closable to a small toolbar for those who
+want the itinerary wide; and let the itinerary be narrower, days one
+under another instead of the grid, which feels busy. Both optional; the
+owner will mostly keep the column open.
+
+What exists: the trip page is the side nav plus one column (at most
+76rem). The ask panel shares `#sheet` with the plan, stay, cover, share
+and brief editors: a fixed overlay on the right from 48rem, a bottom
+sheet on a phone. Days sit in an auto-fill grid (25rem columns), so on a
+wide screen they flow side by side. The theme is saved on the account
+("Look" in Settings).
+
+The plan:
+
+1. **The agent column.** On a trip, from 72rem wide, the page gets a
+   third column on the right (about 24rem): the ask panel lives there,
+   always, with the panel for the tab you are on (Wishlist, Route, the
+   whole trip on Days). Ask on a stop, a day or a plan fills it with that
+   one; a running ask streams there, and its progress stays in view while
+   you edit. It scrolls on its own.
+2. **Folded to a rail.** Its close button folds it into a slim rail
+   (about 3rem) with an Ask button that opens it again, and a dot when an
+   ask is working or waiting for your answer. Folded, the itinerary takes
+   the room.
+3. **No popover for the agent where the column fits.** One host element
+   holds the ask panel; CSS places it: in the column on a wide screen, as
+   today's overlay between 48rem and 72rem, a bottom sheet on a phone.
+   The editors (plan, stay, cover, share, brief) stay overlays in all
+   cases.
+4. **Centered or full.** A second switch, open or folded alike:
+   **Centered** puts the itinerary in one readable column (about 46rem),
+   days one under another; **Full** is today's width and day grid. A
+   small toggle in the trip's view tabs, and both switches in Settings,
+   Look.
+5. **Remembered.** Both are saved on the account like the theme (a new
+   migration), so every computer opens the same way and the page renders
+   right on the first paint, no flash. Phones ignore both: one column
+   there already.
+6. **Preview** (the owner's addition on approval): a Preview button on
+   the trip head opens the trip as it stands, with no tools, ideas,
+   proposals or Maybe suggestions: the share view's markup for the
+   owner, with a slim bar (Back to the trip, Print).
+
+Choices for the owner:
+
+1. **The column folds to a rail, with no popover for the agent where it
+   fits** (recommended: your second idea; one place to look) or a docked
+   panel with a pop-out button to today's overlay.
+2. **Defaults: column open, Centered** (recommended: what you will use;
+   others fold or widen once and it stays) or column open, Full.
+3. **Saved on the account** (recommended: same on every computer, right
+   on first paint) or per browser.
+4. **Editors stay overlays** (recommended: short visits, and the agent's
+   progress stays visible beside them) or they open in the column too,
+   taking the agent's place for the moment.
+
+Done when: at 1440 px the agent column with a run streaming and the
+itinerary centered; folded to the rail with the working dot; Full with
+the column open and folded; at 1024 px and 390 px the overlay and bottom
+sheet as today; both switches remembered after a reload; `ui_rules` and
+`desk_pg` green; nothing wider than the viewport, no console errors.
+
+## Stuck asks plan: see them, stop them, ask again (drafted 2026-12-15 from the owner's feedback; approved 2026-12-15, every choice as recommended; built 2026-12-16, see "Stuck asks (built)")
 
 **Why.** The owner, on a draft ask: it fails at once because an earlier
 request is still pending, that request never finishes, and the only way
