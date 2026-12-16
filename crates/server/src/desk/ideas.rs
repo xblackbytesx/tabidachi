@@ -231,8 +231,9 @@ pub async fn board(pool: &PgPool, trip: Uuid) -> Result<Vec<Card>, sqlx::Error> 
 /// Keep, dismiss or bring back an idea. Owner-checked.
 pub async fn set_status(pool: &PgPool, owner: Uuid, trip: Uuid, idea: Uuid, status: &str) -> Result<bool, sqlx::Error> {
     let from: &[&str] = match status {
-        "kept" => &["new", "maybe"],
-        "maybe" => &["new", "kept"],
+        // From dismissed: Undo of a Not for us, back to where it was.
+        "kept" => &["new", "maybe", "dismissed"],
+        "maybe" => &["new", "kept", "dismissed"],
         "dismissed" => &["new", "kept", "maybe"],
         // Undo of a dismissal, no longer wanted, or back from Maybe.
         "new" => &["dismissed", "kept", "maybe"],

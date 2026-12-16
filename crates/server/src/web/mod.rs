@@ -98,7 +98,7 @@ pub fn routes() -> Router<AppState> {
         .route("/trips/{id}/proposals/{pid}/accept", post(desk::accept))
         .route("/trips/{id}/proposals/{pid}/dismiss", post(desk::dismiss_proposal))
         .route("/trips/{id}/v1-options", post(desk::v1_options))
-        .route("/trips/{id}/head", post(trip::save_head))
+        .route("/trips/{id}/head", get(trip::head_page).post(trip::save_head))
         .route("/trips/{id}/stops", post(trip::add_stop))
         .route("/trips/{id}/stops/{sid}", post(trip::save_stop))
         .route("/trips/{id}/stops/{sid}/move", post(trip::move_stop))

@@ -1,0 +1,66 @@
+{%- import "_icons.html" as icons -%}
+{#- The Wishlist's cards, its totals and map, apart so a decision can answer
+    with one of them (AGENTS.md, "Calm trip view plan"). A decision swaps
+    only its own card (`?from=wish`, `?from=shelf`). -#}
+
+{%- macro card(tid, c) -%}
+<li class="idea{% if c.wanted %} idea-kept{% endif %}" id="idea-{{ c.id }}" data-smooth>
+  {% if let Some(img) = c.image %}<img class="idea-photo" src="/images/{{ img }}/640" width="640" height="360" alt="" loading="lazy" decoding="async">{% endif %}
+  <div class="idea-body">
+    <p class="chips">{% if let Some(n) = c.number %}<span class="wish-number" title="On the map as {{ n }}">{{ n }}</span>{% endif %}<span class="chip chip-idea">{{ c.kind }}</span>{% if !c.minutes.is_empty() %}<span class="chip">{{ c.minutes }}</span>{% endif %}{% if !c.tickets.is_empty() %}<span class="chip{% if c.tickets_needed %} chip-tickets{% endif %}">{{ c.tickets }}</span>{% endif %}{% if c.wanted %}<span class="chip chip-wanted">{% call icons::icon("check") %}{% endcall %}Wanted</span>{% endif %}</p>
+    <p class="idea-title">{{ c.title }}</p>
+    {% if !c.place.is_empty() %}<p class="meta idea-place">{% call icons::icon("pin") %}{% endcall %}{{ c.place }}</p>{% endif %}
+    {% if !c.why.is_empty() %}<p class="idea-why">{{ c.why }}</p>{% endif %}
+    {% if !c.tickets_note.is_empty() %}<p class="meta">{{ c.tickets_note }}</p>{% endif %}
+    {% if !c.notes.is_empty() %}<p class="meta">{{ c.notes }}</p>{% endif %}
+    {% if let Some(l) = c.link %}<p class="meta"><a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{% call icons::icon("link") %}{% endcall %}{{ l.host }}</a> <span class="hint">from the agent</span></p>{% endif %}
+    {% if !c.source.is_empty() %}<p class="meta">From {{ c.source }}</p>{% endif %}
+  </div>
+  <div class="idea-actions">
+    <div class="button-row">
+      {% if c.wanted %}
+      <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/restore" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/restore?from=wish" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">Not sure after all</button></form>
+      {% else %}
+      <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/keep?from=wish" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Want</button></form>
+      <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/maybe" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/maybe?from=wish" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button" title="Liked, but not now: kept on the Maybe shelf">{% call icons::icon("down") %}{% endcall %}Maybe</button></form>
+      {% endif %}
+      <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss?from=wish" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Not for us</button></form>
+    </div>
+  </div>
+</li>
+{%- endmacro -%}
+
+{%- macro shelf_item(tid, c) -%}
+<li id="idea-{{ c.id }}" data-smooth>
+  <div>
+    <p class="idea-title">{{ c.title }}</p>
+    <p class="meta">{{ c.kind }}{% if !c.minutes.is_empty() %} · {{ c.minutes }}{% endif %}{% if !c.place.is_empty() %} · {{ c.place }}{% endif %}{% if !c.tickets.is_empty() %} · {{ c.tickets }}{% endif %}</p>
+    {% if !c.why.is_empty() %}<p class="meta">{{ c.why }}</p>{% endif %}
+    {% if let Some(l) = c.link %}<p class="meta"><a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{% call icons::icon("link") %}{% endcall %}{{ l.host }}</a></p>{% endif %}
+  </div>
+  <div class="button-row">
+    <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/keep?from=shelf" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("check") %}{% endcall %}Want</button></form>
+    <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/restore" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/restore?from=shelf" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("up") %}{% endcall %}Back to the list</button></form>
+    <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss?from=shelf" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Not for us</button></form>
+  </div>
+</li>
+{%- endmacro -%}
+
+{%- macro totals(t, oob) -%}
+<p class="route-totals" id="wish-totals"{% if oob %} hx-swap-oob="outerHTML"{% endif %}><strong>{{ t.wishlist.wanted }} wanted</strong>{% if t.wishlist.undecided > 0 %} · {{ t.wishlist.undecided }} to decide{% endif %}{% if t.wishlist.placed > 0 %} · {{ t.wishlist.placed }} on the days{% endif %}</p>
+{%- endmacro -%}
+
+{%- macro map(t, oob) -%}
+<div id="wish-map"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  {% if let Some(m) = t.wishlist.map %}
+  <figure class="map route-map">
+    <img src="{{ t.maps_base }}/maps/wishlist/{{ t.id }}?v={{ m.key }}" width="{{ m.spec.width }}" height="{{ m.spec.height }}" loading="lazy" decoding="async" alt="Map of the ideas, numbered as in the list, with where the trip starts and ends">
+    <figcaption class="map-credit"><a href="/settings#about-title">© OpenStreetMap contributors</a></figcaption>
+  </figure>
+  {% endif %}
+</div>
+{%- endmacro -%}
+
+{%- macro shelf_count(n, oob) -%}
+<span id="maybe-count"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>{{ n }}</span>
+{%- endmacro -%}

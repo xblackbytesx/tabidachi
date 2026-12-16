@@ -5,10 +5,9 @@ follow itinerary. You can type in a trip you already booked, or start with
 nothing and plan it together with an AI agent you bring yourself. Either
 way you stay in charge: the agent suggests, you decide.
 
-This is the second Tabidachi. The folder is `/workspace/tabidachi-v2` only to
-keep it apart from the first one (Go, `/workspace/tabidachi`). Everything
-public is named `tabidachi`. It also takes the lessons of tripsmith
-(`/workspace/tripsmith`), an agent harness for trips that worked as
+This is the second Tabidachi, a rewrite of the first one (Go, 1.x).
+Everything is named `tabidachi`; versions tell them apart. It also takes
+the lessons of tripsmith, an agent harness for trips that worked as
 engineering but put the agent in charge.
 
 This file is the contract. Record decisions here when they are made, with
@@ -42,7 +41,11 @@ Stuck asks (see and stop them, ask again) approved 2026-12-15, every
 choice as recommended, and built 2026-12-16, see "Stuck asks (built)".
 Trip layout (the agent column, centered or full, Preview) approved
 2026-12-16, every choice as recommended, and built the same day, see
-"Trip layout (built)".**
+"Trip layout (built)". Calm trip view (suggestions in the agent column,
+decisions that swap one card, More as a popover) approved 2026-12-16,
+every choice as recommended, and built the same day, see "Calm trip view
+(built)". Release 0.1.0 (the first public release) prepared 2026-12-16,
+see "Release 0.1.0 prep"; the tag is the owner's.**
 
 ## Why a second version
 
@@ -387,7 +390,7 @@ The owner said "go with your recommendations". Settled, do not reopen:
    (`xblackbytesx/tabidachi`) as a new major version, which is why the
    workspace version was `2.0.0-dev` until the release prep of
    2026-12-14 set it to `2.0.0` (see "Release 2.0.0 prep"). The owner
-   tags `v2.0.0`; the folder suffix `-v2` stays organizational only.
+   tags the release.
 5. **Maps**: OpenStreetMap tiles fetched and cached by the server (served
    from its own origin, so the CSP stays `img-src 'self'`); a self-hosted
    PMTiles file is a possible later option.
@@ -661,6 +664,101 @@ versions publish `latest` to the same image), a `workflow_dispatch` run
 of the release workflow for a `ci-test` image to try on a staging
 instance, CI's `cargo deny`, the exit criteria of milestones 2-4, and the
 CHANGELOG's date.
+
+## Calm trip view (built 2026-12-16)
+
+Built from "Calm trip view plan", every choice as recommended.
+
+- **Ideas for a stop** leave the Days view. The stop's tools show a chip,
+  "3 ideas", that opens the column (the overlay below 72rem) on the stop's
+  panel: "Ideas for Kyoto" above the ask form, as compact cards (a
+  thumbnail, title, kind, time, tickets, why in three lines) with Put on,
+  Keep for later and Dismiss; a card drags from the column onto a day.
+  The whole trip's panel lists "Ideas waiting" by stop.
+- **Proposals wait in the column**: "Waiting for you" (`#desk-waiting`)
+  in every panel, with the summary, where the dashed changes show (links
+  to Days or Route), what could not be used or was left out, Accept all
+  and Dismiss. No bar in the trip on any tab. The folded rail counts the
+  open changes (`#desk-count`); below 72rem a floating button
+  (`#desk-pill`, "2 proposed changes") opens the overlay while it is
+  closed. Every itinerary answer sends all three out of band, so a
+  dashed change accepted in its day updates them.
+- **One card per decision**: idea decisions take `?from=desk|wish|shelf`
+  and an HTMX answer is that card again (Want, Keep, a restored card), or
+  a one-line stub with Undo when it left that list (Maybe, Not for us,
+  Dismiss, Back to the list, Want from the shelf; Put on says the day and
+  has no Undo). Out of band: the itinerary for the column (the plan on its
+  day, the chip's count), the totals and map for the Wishlist, the shelf's
+  count for the shelf. The lists re-sort the next time the tab opens.
+  Without `from` (no script) decisions answer as before. app.js eases a
+  card's height to its stub and back (not with reduced motion).
+- **Undo** puts the idea back where it was: Not for us on the shelf goes
+  back on the shelf, a dismissed wanted idea is wanted again
+  (`set_status` now allows dismissed to kept or maybe).
+- **More** is a `popover` in the top layer under its button: CSS anchor
+  positioning where the browser has it, app.js placement elsewhere (closed
+  on scroll there). **Title and dates** opens in the editor sheet
+  (`GET /trips/{id}/head`, `?head=1` without script); saving closes it.
+- Requests from outside the itinerary (the column) carry the tab
+  (`tabidachi-tab`, app.js), so an answer keeps the tab. When an ask ends
+  with the overlay closed, the column at rest is fetched again, so its
+  count and "Waiting for you" are current.
+- **Tests**: `desk_pg` checks ideas in the column and not the trip, the
+  stop chip and "Ideas waiting", card and stub answers with Undo from the
+  column, the Wishlist and the shelf, "Waiting for you" and its counts,
+  and the empty out-of-band trio after Accept all; `trip_web_pg` the
+  popover and the head sheet. 137 tests; clippy clean.
+- **Checked in headless Chromium** (2026-12-16) at 1440, 1024 and 390 px
+  with a scripted Hermes that answers with ideas, day changes and Wishlist
+  ideas: Dismiss in the column moved the trip by 0 px; Undo, Put on and a
+  drag from the column; More and the head sheet left the head's height
+  unchanged, More inside the screen at 390; the rail count, the floating
+  button and the overlay with "Waiting for you"; one dashed change
+  accepted, then Accept all; on the Wishlist, Maybe to a stub, Undo, Want
+  in place. Nothing wider than the viewport, no console errors.
+
+Differences from the plan:
+
+1. In the Centered single column a stub is shorter than its card, so the
+   cards below it rise (172 px in the walk), eased over 220 ms rather
+   than jumping; with Full width the row's other cards hold its height.
+2. The v1 options question ("Turn v1 options into ideas") stays above
+   the itinerary: it is a one-time question about an import, not an
+   agent's suggestion.
+
+
+## Release 0.1.0 prep (2026-12-16)
+
+The first public release. Nothing was ever tagged, so the owner chose to
+start the rewrite's own version numbers at 0.1.0 (v1 ended at 1.9.1):
+the changelog's 2.0.0, 2.1.0 and 2.2.0 sections are one 0.1.0 section,
+and the docs say the numbers restart. The history was kept; on
+2026-12-16 every commit was re-created with the owner's configured git
+identity as author and committer (trees, messages and dates unchanged).
+
+- **Name**: public files say `tabidachi`, never a folder name; versions
+  tell 1.x from this app ("Tabidachi 1.x", "from 0.1.0 on").
+- **Screenshots** (`docs/screenshots/`) come from `make screenshots`:
+  `docker/docker-compose-screenshots.yml` runs a throwaway server, the
+  canned agent `demo/agent.py` (enough of the Hermes API, standard
+  library only) and a Playwright shooter (`demo/screenshots.py`) that
+  seeds two Japan trips through the server's own pages. Covers and maps
+  are fetched live, so the server needs the internet; Wikimedia answers
+  bursts with 429, which the seed retries for covers (idea photos just
+  stay empty). Roboto (condensed faces removed) and Noto CJK, at 1.5x.
+- **Deploy example**: the database container gets only its own three
+  variables; the app's `DATABASE_URL` is built from them; `PUID:PGID`
+  with a `nocopy` data volume; no Traefik middlewares of the owner's
+  own (they would not exist elsewhere); `deploy/.env.example` is the
+  deploy file, the root one is for `make up` only.
+- **CI**: release.yml calls ci.yml (`workflow_call`) instead of a copy;
+  the tag must match the workspace version and have a CHANGELOG section,
+  which becomes the release notes. Current action majors, rust-cache,
+  read-only default permissions, and a step that parses both compose
+  files. cargo-deny stays pinned at 0.20.2.
+- **Licenses**: `tzf-dist` (the time zone boundaries) is `MIT AND
+  ODbL-1.0`; deny.toml allows ODbL for that crate only. It was there
+  from the first commit, so `cargo deny` had never passed before.
 
 ## Trip layout (built 2026-12-16)
 
@@ -1536,6 +1634,65 @@ refuses with 429 gives, in `desk_pg`: the progress line and Hermes's
 status, the refusal with the ask in the way, "Stop it and send mine"
 starting the new ask, Hermes told to stop on every early end and after
 a restart, and the 429 list; checked in headless Chromium.
+
+## Calm trip view plan: suggestions beside the trip, nothing jumps (drafted 2026-12-16 from the owner's feedback; approved 2026-12-16, every choice as recommended; built the same day, see "Calm trip view (built)")
+
+The owner: the "Ideas for" boards and other agent suggestions are easy to
+spot but clutter the trip, and confirming or dismissing them shifts the
+whole page; the head's More opens in place, stretching the head. Goal: the
+trip shows the trip; what an agent suggests waits beside it; a decision
+changes only the thing decided.
+
+Where the shifts come from today: every idea, proposal and Wishlist
+decision re-renders all of `#itinerary`, so the card vanishes, the grid
+reflows and the browser loses its scroll anchor. More and Title and dates
+are `<details>` inside the hero, which grows when they open.
+
+1. **Ideas for a stop move to the agent column.** The board leaves the
+   Days view; the stop's header gets a small chip, "4 ideas". It opens the
+   column (the overlay below 72rem) on a new panel, "Ideas for Kyoto", with
+   compact cards (photo thumbnail, title, kind, time, tickets, why) and the
+   same Put on (day picker), Keep for later and Dismiss. On a wide screen a
+   card still drags from the column onto a day. Put on adds the plan to its
+   day (the one change you asked for) and updates the chip; Keep and
+   Dismiss touch only the column.
+2. **Proposals wait in the column.** The "Hermes proposes 6 changes" banner
+   with Accept all and Dismiss moves to the top of the column's resting
+   panel, as "Waiting for you". The dashed changes stay in their days and
+   on Route, where they are the change itself; Accept turns one solid in
+   place. When the column is folded the rail shows a count; on a phone a
+   small floating "6 proposed changes" button opens it. It floats, so it
+   moves nothing.
+3. **A decision changes only its card.** Idea, proposal and Wishlist
+   buttons swap their own card (plus small out-of-band updates: the chip,
+   the counts, a day that gained a plan), never the whole itinerary. A
+   decided card folds to a one-line stub ("Not for us · Undo", "Wanted ·
+   Undo") with a short collapse instead of a jump; the lists re-sort the
+   next time the tab opens. Undo uses the existing restore.
+4. **More becomes a popover.** The menu (Download, Print, Delete trip)
+   opens in the top layer under its button: the browser's `popover`
+   (Escape and a click outside close it, no script), placed with CSS
+   anchor positioning where the browser has it and a few lines of app.js
+   where it does not. Title and dates opens in the editor sheet, like
+   every other editor. The head never changes size.
+
+No new library: no morphing (idiomorph) and no animation package; the
+collapse is CSS.
+
+### Choices for the owner
+
+1. **Where a stop's ideas go.** (a, recommended) The agent column, with a
+   count chip on the stop. (b) They stay in the stop, closed behind "4 ideas
+   for Kyoto" until opened. (c) One row in the stop that scrolls sideways.
+   (b) and (c) still put suggestions in the trip; (a) keeps the trip clean
+   and the column is already where the agent lives.
+2. **Where a proposal's summary goes.** (a, recommended) The column, with
+   the rail count and the phone button. (b) A thin bar stuck to the top of
+   the trip while a proposal is open.
+3. **Decided cards.** (a, recommended) A one-line stub with Undo until the
+   tab opens again. (b) They disappear at once, with the collapse, no Undo.
+4. **Title and dates.** (a, recommended) The editor sheet. (b) A popover
+   like More.
 
 ## Milestone 8 plan: confirmations and MCP (drafted 2026-12-14 as milestone 6, deferred by the owner the same day; renumbered 8 on 2026-12-15; choices unanswered)
 

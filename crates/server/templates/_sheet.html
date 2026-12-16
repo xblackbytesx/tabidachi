@@ -6,6 +6,22 @@
 {%- if let Some(sh) = sheet -%}
 <div class="sheet" role="dialog" aria-labelledby="sheet-title">
 {%- match sh -%}
+{%- when Sheet::Head with (s) -%}
+  <header class="sheet-head">
+    <h2 id="sheet-title">Title and dates</h2>
+    <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
+  </header>
+  <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/head" hx-post="/trips/{{ s.trip }}/head" hx-target="#itinerary" hx-swap="outerHTML">
+    <input type="hidden" name="v" value="{{ s.version }}">
+    <label class="field">Title
+      <input name="title" value="{{ s.title }}" required maxlength="200">
+    </label>
+    <label class="field">First day
+      <span class="hint">Leave it empty while the dates are open; every day follows from it.</span>
+      <input type="date" name="start" value="{{ s.start_value }}">
+    </label>
+    <div class="button-row"><button type="submit" class="primary-button">Save</button></div>
+  </form>
 {%- when Sheet::Item with (s) -%}
   <header class="sheet-head">
     <h2 id="sheet-title">{{ s.title }}</h2>

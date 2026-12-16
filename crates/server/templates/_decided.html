@@ -1,0 +1,23 @@
+{%- import "_idea.html" as ideas -%}
+{%- import "_wish.html" as wish -%}
+{#- The answer to a decision on one idea (AGENTS.md, "Calm trip view plan"):
+    its card where it was, or the stub when it left that list, and what
+    around it changed, out of band. -#}
+{%- if from == "desk" -%}
+{%- if let Some(s) = stub -%}{% call ideas::stub("desk-idea-", idea, s) %}{% endcall %}{%- else -%}
+{%- for st in t.stops -%}{%- for c in st.ideas -%}{%- if c.id == idea -%}{% call ideas::desk_card(t.id, c) %}{% endcall %}{%- endif -%}{%- endfor -%}{%- endfor -%}
+{%- endif %}
+{% include "_itinerary.html" %}
+{%- else if from == "wish" -%}
+{%- if let Some(s) = stub -%}{% call ideas::stub("idea-", idea, s) %}{% endcall %}{%- else -%}
+{%- for g in t.wishlist.groups -%}{%- for c in g.cards -%}{%- if c.id == idea -%}{% call wish::card(t.id, c) %}{% endcall %}{%- endif -%}{%- endfor -%}{%- endfor -%}
+{%- endif %}
+{% call wish::totals(t, true) %}{% endcall %}
+{% call wish::map(t, true) %}{% endcall %}
+{%- else -%}
+{%- if let Some(s) = stub -%}{% call ideas::stub("idea-", idea, s) %}{% endcall %}{%- else -%}
+{%- for c in t.wishlist.maybe -%}{%- if c.id == idea -%}{% call wish::shelf_item(t.id, c) %}{% endcall %}{%- endif -%}{%- endfor -%}
+{%- endif %}
+{% call wish::shelf_count(t.wishlist.maybe.len(), true) %}{% endcall %}
+{%- endif %}
+{{ flash|safe }}

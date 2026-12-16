@@ -1,15 +1,26 @@
 name: CI
 
 # Every push and pull request: the same gate as `make lint` and `make test`.
-# Releases (images) are release.yml, on a version tag.
+# release.yml calls this workflow before it builds an image.
 on:
   push:
     branches: ['**']
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run still going (a release
+# calling this runs under its own tag's group).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17-alpine
@@ -27,9 +38,10 @@ jobs:
     env:
       # Each integration test creates and drops its own database here.
       TABIDACHI_TEST_DATABASE_URL: postgres://tabidachi:tabidachi@localhost:5432/postgres
+      CARGO_TERM_COLOR: always
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # The image's dependency-cache stage copies member manifests one by one;
       # a crate missing there fails the image build (cargo loads the whole
@@ -40,6 +52,13 @@ jobs:
             grep -q "^COPY ${d}Cargo.toml " docker/Dockerfile \
               || { echo "::error::docker/Dockerfile does not COPY ${d}Cargo.toml"; exit 1; }
           done
+
+      # The production example must stay valid compose.
+      - name: Compose files parse
+        run: |
+          cp deploy/.env.example deploy/.env
+          docker compose --env-file deploy/.env -f deploy/docker-compose.yml config --quiet
+          docker compose -f docker/docker-compose-screenshots.yml config --quiet
 
       # The version comes from rust-toolchain.toml (one source of truth),
       # installed explicitly: newer rustup no longer auto-installs it.
@@ -54,6 +73,10 @@ jobs:
           rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
           rustc --version
 
+      # Registry, git deps and target/, keyed on the toolchain and Cargo.lock.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
       - name: Lint
         run: |
           cargo fmt --all --check
@@ -67,10 +90,9 @@ jobs:
           f=cargo-deny-$v-x86_64-unknown-linux-musl.tar.gz
           curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$f"
           curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$f.sha256"
-          echo "$(cat "$f.sha256" | cut -d' ' -f1)  $f" | sha256sum -c -
+          echo "$(cut -d' ' -f1 "$f.sha256")  $f" | sha256sum -c -
           tar -xzf "$f" --strip-components=1 -C "$HOME/.cargo/bin" "cargo-deny-$v-x86_64-unknown-linux-musl/cargo-deny"
           cargo deny check
 
       - name: Test
         run: cargo test --workspace --release
-

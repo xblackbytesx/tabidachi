@@ -77,9 +77,83 @@
     var b = e.target.closest("[data-print]");
     if (!b) return;
     // Close the More menu it sits in, so the menu is not left open after.
-    var menu = b.closest("details[open]");
-    if (menu) menu.open = false;
+    var menu = b.closest("[popover]");
+    if (menu && menu.hidePopover) menu.hidePopover();
     window.print();
+  });
+
+  // Every request says which tab the trip shows, also from outside the
+  // itinerary (the agent column): an answer re-renders that tab.
+  document.addEventListener("htmx:configRequest", function (e) {
+    var it = document.getElementById("itinerary");
+    if (it && !e.detail.headers["tabidachi-tab"]) e.detail.headers["tabidachi-tab"] = it.getAttribute("data-tab");
+  });
+
+  // The head's More is a popover (AGENTS.md, "Calm trip view plan"). CSS
+  // anchors place it under its button; without them, place it here, and
+  // close it on scroll, as it would no longer sit under the button.
+  var anchors = window.CSS && CSS.supports && CSS.supports("anchor-name: --a");
+  var placed = null;
+  document.addEventListener("toggle", function (e) {
+    var pop = e.target;
+    if (anchors || !pop.matches || !pop.matches(".trip-menu")) return;
+    if (e.newState !== "open") { placed = null; return; }
+    var btn = document.querySelector("[popovertarget='" + pop.id + "']");
+    if (!btn) return;
+    var r = btn.getBoundingClientRect();
+    var w = pop.offsetWidth;
+    var gap = 8;
+    var left = Math.min(Math.max(gap, r.right - w), window.innerWidth - w - gap);
+    pop.style.left = Math.max(gap, left) + "px";
+    pop.style.top = (r.bottom + 4) + "px";
+    placed = pop;
+  }, true);
+  window.addEventListener("scroll", function () {
+    if (placed && placed.hidePopover) placed.hidePopover();
+  }, true);
+
+  // The floating "proposed changes" button (below 72rem): open the agent
+  // column's overlay, which holds "Waiting for you".
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-open-desk]");
+    if (!b) return;
+    var desk = document.querySelector("#desk .desk");
+    if (!desk) return;
+    e.preventDefault();
+    desk.removeAttribute("data-resting");
+    desk.scrollTop = 0;
+  });
+
+  // A decided card folds to its stub, or opens again on Undo: ease the
+  // height from the old to the new instead of jumping (AGENTS.md, "Calm
+  // trip view plan").
+  var calm = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var folding = null;
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail.target;
+    folding = calm && t && t.id && t.hasAttribute && t.hasAttribute("data-smooth")
+      ? { id: t.id, h: t.getBoundingClientRect().height } : null;
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!folding) return;
+    var f = folding;
+    folding = null;
+    var el = document.getElementById(f.id);
+    if (!el) return;
+    var to = el.getBoundingClientRect().height;
+    if (Math.abs(to - f.h) < 2) return;
+    el.style.overflow = "hidden";
+    el.style.blockSize = f.h + "px";
+    el.getBoundingClientRect();
+    el.style.transition = "block-size 220ms cubic-bezier(0.2, 0, 0, 1)";
+    el.style.blockSize = to + "px";
+    var done = function () {
+      el.style.removeProperty("block-size");
+      el.style.removeProperty("overflow");
+      el.style.removeProperty("transition");
+    };
+    el.addEventListener("transitionend", done, { once: true });
+    setTimeout(done, 400);
   });
 
   // Paper is light: print in the light theme whatever the screen uses, by
@@ -198,8 +272,11 @@
     var idea = dragged.getAttribute("data-idea");
     var id = idea || dragged.getAttribute("data-item");
     var to = idea ? "/trips/" + trip + "/ideas/" + id + "/place" : "/trips/" + trip + "/items/" + id + "/move";
-    window.htmx.ajax("POST", to, {
-      target: "#itinerary",
+    // An idea from the agent column: it answers with its stub there, and
+    // the itinerary out of band.
+    var fromDesk = idea && dragged.closest("#desk");
+    window.htmx.ajax("POST", fromDesk ? to + "?from=desk" : to, {
+      target: fromDesk ? dragged : "#itinerary",
       swap: "outerHTML",
       values: { day: day.getAttribute("data-day"), after: after }
     });
@@ -241,9 +318,14 @@
         var now = document.getElementById(el.id) || el;
         var panel = now.getAttribute("data-run-panel");
         if (!window.htmx) { window.location.reload(); return; }
-        // The agent column again, unless its overlay was put to rest.
+        // The agent column again: the run's panel while it shows, else the
+        // column at rest (its count and "Waiting for you").
         if (panel && document.querySelector("#desk .desk:not([data-resting])")) {
           window.htmx.ajax("GET", panel, { target: "#desk", swap: "outerHTML" });
+        } else if (document.getElementById("desk")) {
+          var tab = (document.getElementById("itinerary") || document.body).getAttribute("data-tab");
+          var at = window.location.pathname + (tab ? "?view=" + tab : "");
+          window.htmx.ajax("GET", at, { target: "#desk", select: "#desk", swap: "outerHTML" });
         }
         var trip = document.getElementById("itinerary");
         if (trip) window.htmx.ajax("GET", window.location.pathname, { target: "#itinerary", select: "#itinerary", swap: "outerHTML" });

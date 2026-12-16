@@ -23,12 +23,16 @@
 #   make logs
 #   make admin EMAIL=you@example.com      (first account; then set its password)
 #   make password EMAIL=you@example.com   (prompts, input not echoed)
+#
+# README pictures
+#   make screenshots   throwaway server + demo trips (demo/) -> docs/screenshots/
 
 DEV_COMPOSE   = docker compose -f docker/docker-compose-dev.yml
 LOCAL_COMPOSE = docker compose --env-file .env -f docker/docker-compose-build.yml
 DEV_RUN       = $(DEV_COMPOSE) run --rm --build tabidachi
+SHOTS_COMPOSE = docker compose -f docker/docker-compose-screenshots.yml
 
-.PHONY: dev dev-admin dev-password reset test lint fmt secret image up down logs admin password
+.PHONY: dev dev-admin dev-password reset test lint fmt secret image up down logs admin password screenshots
 
 dev:
 	$(DEV_COMPOSE) up --build
@@ -78,3 +82,7 @@ admin:
 password:
 	@[ -n "$(EMAIL)" ] || { echo "usage: make password EMAIL=you@example.com"; exit 1; }
 	@stty -echo; $(LOCAL_COMPOSE) exec -T tabidachi tabidachi set-password $(EMAIL); status=$$?; stty echo; echo; exit $$status
+
+screenshots:
+	HOST_UID=$$(id -u) HOST_GID=$$(id -g) $(SHOTS_COMPOSE) run --rm --build shooter python -I demo/screenshots.py; \
+	status=$$?; $(SHOTS_COMPOSE) down -v; exit $$status

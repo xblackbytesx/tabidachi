@@ -41,6 +41,10 @@ async fn plan_a_trip_by_hand() {
     assert_eq!(days.len(), 3, "two nights and the way home");
     // The everyday actions in the head; download, print and delete in More.
     assert!(page.body.contains("trip-more") && page.body.contains("Delete trip"));
+    // More is a popover, Title and dates a sheet: the head never grows
+    // (AGENTS.md, "Calm trip view plan").
+    assert!(page.body.contains("popovertarget=\"trip-menu-") && page.body.contains("class=\"trip-menu\""));
+    assert!(!page.body.contains("<details class=\"edit trip-"), "no in-place editor in the head");
 
     // With a trip, the trips page leads with the trips; the start forms
     // wait in the New trip sheet (`?new=1`, which htmx fetches too).
@@ -187,9 +191,17 @@ async fn stale_and_refused_edits_say_why() {
     let s = signed_in(&db, "ada@example.com").await;
     let url = new_trip(&db, &s).await;
     let head = format!("{url}/head");
+    // Title and dates opens in the sheet; without script, on the page.
+    let sheet = get_htmx(&app, &head, &s).await;
+    assert!(sheet.contains("<h2 id=\"sheet-title\">Title and dates</h2>") && sheet.contains("name=\"title\""));
+    let a = get(&app, &head, Some(&s)).await;
+    assert_eq!(a.headers.get("location").unwrap(), &format!("{url}?head=1"));
+    let page = get(&app, &format!("{url}?head=1"), Some(&s)).await;
+    assert!(page.body.contains("Title and dates</h2>"));
     let a = post(&app, &head, &[("title", "Kansai"), ("start", ""), ("v", "1")], Some(&s), true).await;
     assert_eq!(a.status, StatusCode::OK, "{}", a.body);
     assert!(a.body.contains("hx-swap-oob=\"outerHTML\"") && a.body.contains("Kansai"));
+    assert!(a.body.contains("<div id=\"sheet\" hx-swap-oob=\"innerHTML\"></div>"), "saving closes the sheet");
     assert!(a.body.contains("dates open"));
     let a = post(&app, &head, &[("title", "Nippon"), ("start", ""), ("v", "1")], Some(&s), true).await;
     assert_eq!(a.status, StatusCode::BAD_REQUEST);

@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "tabidachi-core"
-version = "2.2.0-dev"
+version = "0.1.0"
 dependencies = [
  "jiff",
  "serde",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "tabidachi-server"
-version = "2.2.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "argon2",

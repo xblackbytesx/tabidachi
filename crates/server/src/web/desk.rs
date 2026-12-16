@@ -199,6 +199,37 @@ pub struct AskSheet {
     /// Hermes was full: the asks it still runs for this person. None when
     /// the shown run was not refused for that.
     pub held: Option<Vec<HeldView>>,
+    /// Proposals waiting for a decision (AGENTS.md, "Calm trip view plan").
+    pub waiting: Vec<ProposalBar>,
+    /// On a stop: its ideas, as cards in the column.
+    pub ideas: Vec<IdeaCard>,
+    /// On the whole trip: the stops with ideas waiting.
+    pub idea_stops: Vec<IdeaStop>,
+}
+
+/// A stop with ideas waiting, for the whole trip's panel.
+pub struct IdeaStop {
+    pub id: Uuid,
+    pub name: String,
+    pub count: usize,
+}
+
+impl AskSheet {
+    /// The open changes over all waiting proposals.
+    pub fn changes(&self) -> usize {
+        self.waiting.iter().map(|p| p.open).sum()
+    }
+}
+
+impl DeskView {
+    pub fn changes(&self) -> usize {
+        self.s.as_ref().map_or(0, |s| s.changes())
+    }
+
+    /// For the empty "Waiting for you" a column without a panel still has.
+    pub fn none_waiting(&self) -> &'static [ProposalBar] {
+        &[]
+    }
 }
 
 pub struct AgentInfo {
@@ -523,6 +554,26 @@ pub async fn ask_sheet(
         _ => None,
     };
     let shown = run_view.as_ref().map(|r| r.id);
+    let waiting = bars(trip, &crate::desk::ideas::pending(&st.pool, trip.id).await?);
+    let ideas = match focus {
+        Focus::Stop(s) => super::trip::stop_ideas(st, user.account.id, trip.id, s).await?,
+        _ => Vec::new(),
+    };
+    let idea_stops = match focus {
+        Focus::Trip => {
+            let board = crate::desk::ideas::board(&st.pool, trip.id).await?;
+            trip.route()
+                .iter()
+                .map(|s| IdeaStop {
+                    id: s.id,
+                    name: s.name.trim().to_string(),
+                    count: board.iter().filter(|c| c.stop == Some(s.id) && c.status != "placed").count(),
+                })
+                .filter(|s| s.count > 0)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     Ok(Some(AskSheet {
         trip: trip.id,
         focus: focus.as_str(),
@@ -549,6 +600,9 @@ pub async fn ask_sheet(
         blocked: None,
         words: String::new(),
         held,
+        waiting,
+        ideas,
+        idea_stops,
     }))
 }
 
@@ -958,7 +1012,7 @@ pub struct Ghost {
     pub problem: Option<String>,
 }
 
-/// A pending proposal, above the itinerary.
+/// A pending proposal, in the agent column.
 pub struct ProposalBar {
     pub id: Uuid,
     pub agent: String,
@@ -997,6 +1051,33 @@ pub struct Nearby {
 const ROOM_MINUTES: u32 = 300;
 /// How far a Maybe idea may be from the day's plans or stop.
 const NEARBY_KM: f64 = 30.0;
+
+/// The proposals with changes left, summed up: what the column's "Waiting
+/// for you" shows.
+pub fn bars(trip: &Trip, ps: &[crate::desk::ideas::Proposal]) -> Vec<ProposalBar> {
+    ps.iter()
+        .filter_map(|p| {
+            let open: Vec<_> =
+                p.changes.iter().enumerate().filter(|(n, _)| !p.accepted.contains(&(*n as i32))).map(|x| x.1).collect();
+            if open.is_empty() {
+                return None;
+            }
+            let route = open
+                .iter()
+                .filter(|c| c.day_refs.first().is_some_and(|(_, r)| trip.stop(r.stop).is_none()) || c.is_route())
+                .count();
+            Some(ProposalBar {
+                id: p.id,
+                agent: p.agent.clone(),
+                summary: p.summary.clone(),
+                open: open.len(),
+                route,
+                refused: p.refused.iter().map(|(_, r)| r.clone()).collect(),
+                left_out: p.left_out.iter().map(|(t, r)| format!("{t}: {r}")).collect(),
+            })
+        })
+        .collect()
+}
 
 pub async fn overlay(st: &AppState, t: &Trip) -> Result<Overlay, sqlx::Error> {
     let trip = t.id;
@@ -1109,13 +1190,10 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
     let mut marks: Vec<(Uuid, super::route::RouteGhost)> = Vec::new();
     for p in &o.proposals {
         let problems = crate::desk::ideas::still_applies(trip, &p.changes);
-        let mut open = 0;
-        let mut route = 0;
         for (n, c) in p.changes.iter().enumerate() {
             if p.accepted.contains(&(n as i32)) {
                 continue;
             }
-            open += 1;
             let problem = problems.get(n).cloned().flatten();
             let waits = c
                 .needs
@@ -1137,12 +1215,10 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
             if let Some((_, r)) = c.day_refs.first()
                 && trip.stop(r.stop).is_none()
             {
-                route += 1;
                 marks.push((r.stop, g("plan")));
                 continue;
             }
             if c.is_route() {
-                route += 1;
                 match c.ops.first() {
                     Some(Op::AddStop { id, name, nights, after, .. }) => {
                         let start = c.ops.iter().any(|o| matches!(o, Op::MoveStop { after: None, .. }));
@@ -1285,18 +1361,8 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
             };
             ghosts.entry(day).or_default().push(g);
         }
-        if open > 0 {
-            t.proposals.push(ProposalBar {
-                id: p.id,
-                agent: p.agent.clone(),
-                summary: p.summary.clone(),
-                open,
-                route,
-                refused: p.refused.iter().map(|(_, r)| r.clone()).collect(),
-                left_out: p.left_out.iter().map(|(t, r)| format!("{t}: {r}")).collect(),
-            });
-        }
     }
+    t.proposals = bars(trip, &o.proposals);
     for d in t.stops.iter_mut().flat_map(|s| s.days.iter_mut()).chain(t.home.iter_mut()) {
         if let Some(g) = ghosts.remove(&d.id) {
             d.ghosts = g;
@@ -1358,11 +1424,48 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
 
 // ---------------------------------------------------------------- deciding
 
+/// Where a decision was made (AGENTS.md, "Calm trip view plan"): `desk`
+/// (a stop's ideas in the column), `wish` (a Wishlist card) or `shelf`
+/// (the Maybe shelf). Given, an HTMX answer is that card alone, or a
+/// one-line stub with Undo when it left the list; without, the itinerary.
+#[derive(Deserialize, Default)]
+pub struct Decide {
+    from: Option<String>,
+}
+
+impl Decide {
+    fn place(&self, headers: &HeaderMap) -> Option<&'static str> {
+        if !is_htmx(headers) {
+            return None;
+        }
+        match self.from.as_deref() {
+            Some("desk") => Some("desk"),
+            Some("wish") => Some("wish"),
+            Some("shelf") => Some("shelf"),
+            _ => None,
+        }
+    }
+}
+
+async fn idea_title(st: &AppState, trip: Uuid, idea: Uuid) -> Result<String, Error> {
+    let t: Option<String> = sqlx::query_scalar("SELECT title FROM ideas WHERE trip = $1 AND id = $2")
+        .bind(trip)
+        .bind(idea)
+        .fetch_optional(&st.pool)
+        .await?;
+    Ok(t.unwrap_or_default())
+}
+
+fn stub(text: String, undo: Option<String>) -> super::trip::Stub {
+    super::trip::Stub { text, undo }
+}
+
 pub async fn put_on(
     State(st): State<AppState>,
     user: WebUser,
     headers: HeaderMap,
     Path((id, idea)): Path<(Uuid, Uuid)>,
+    Query(q): Query<Decide>,
     Form(f): Form<HashMap<String, String>>,
 ) -> Page {
     let day: Uuid = f.get("day").and_then(|d| d.parse().ok()).ok_or_else(|| Error::bad("Pick a day."))?;
@@ -1371,6 +1474,10 @@ pub async fn put_on(
     let trip = trips::owned(&st.pool, user.account.id, id).await?.ok_or(Error::NotFound)?;
     let title = trip.item(item).map(|i| i.title.clone()).unwrap_or_default();
     let n = trip.day(day).map(|d| d.index + 1).unwrap_or(0);
+    if let Some(from) = q.place(&headers) {
+        let s = stub(format!("On day {n}: {title}."), None);
+        return super::trip::decided(&st, &headers, user.account.id, id, idea, from, s, None).await;
+    }
     super::trip::after_desk(
         &st,
         &headers,
@@ -1388,13 +1495,19 @@ pub async fn keep(
     user: WebUser,
     headers: HeaderMap,
     Path((id, idea)): Path<(Uuid, Uuid)>,
+    Query(q): Query<Decide>,
 ) -> Page {
     if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "kept").await? {
         return Err(Error::NotFound);
     }
     let for_trip: Option<Option<Uuid>> =
         sqlx::query_scalar("SELECT stop FROM ideas WHERE id = $1").bind(idea).fetch_optional(&st.pool).await?;
+    let from = q.place(&headers);
     if !matches!(for_trip, Some(None)) {
+        if let Some(from) = from {
+            let s = stub(format!("Kept: {}", idea_title(&st, id, idea).await?), None);
+            return super::trip::decided(&st, &headers, user.account.id, id, idea, from, s, None).await;
+        }
         return super::trip::after_desk(
             &st,
             &headers,
@@ -1416,6 +1529,11 @@ pub async fn keep(
             format!("Put the other {n} in \u{201c}{label}\u{201d} on Maybe"),
         )
     });
+    if let Some(from) = from {
+        let undo = format!("/trips/{id}/ideas/{idea}/maybe?from=shelf");
+        let s = stub(format!("Wanted: {}", idea_title(&st, id, idea).await?), Some(undo));
+        return super::trip::decided(&st, &headers, user.account.id, id, idea, from, s, offer).await;
+    }
     super::trip::after_desk_offer(
         &st,
         &headers,
@@ -1451,9 +1569,15 @@ pub async fn maybe(
     user: WebUser,
     headers: HeaderMap,
     Path((id, idea)): Path<(Uuid, Uuid)>,
+    Query(q): Query<Decide>,
 ) -> Page {
     if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "maybe").await? {
         return Err(Error::NotFound);
+    }
+    if let Some(from) = q.place(&headers) {
+        let undo = format!("/trips/{id}/ideas/{idea}/restore?from={from}");
+        let s = stub(format!("On the Maybe shelf: {}", idea_title(&st, id, idea).await?), Some(undo));
+        return super::trip::decided(&st, &headers, user.account.id, id, idea, from, s, None).await;
     }
     let undo = format!("/trips/{id}/ideas/{idea}/restore");
     super::trip::after_desk(&st, &headers, user.account.id, id, "On the Maybe shelf.".into(), Some(undo), String::new())
@@ -1510,9 +1634,28 @@ pub async fn dismiss(
     user: WebUser,
     headers: HeaderMap,
     Path((id, idea)): Path<(Uuid, Uuid)>,
+    Query(q): Query<Decide>,
 ) -> Page {
+    // What Undo puts back: the shelf's ideas go back on the shelf.
+    let was: Option<String> = sqlx::query_scalar("SELECT status FROM ideas WHERE trip = $1 AND id = $2")
+        .bind(id)
+        .bind(idea)
+        .fetch_optional(&st.pool)
+        .await?;
     if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "dismissed").await? {
         return Err(Error::NotFound);
+    }
+    if let Some(from) = q.place(&headers) {
+        let back = match was.as_deref() {
+            Some("maybe") => "maybe",
+            Some("kept") => "keep",
+            _ => "restore",
+        };
+        let undo = format!("/trips/{id}/ideas/{idea}/{back}?from={from}");
+        let title = idea_title(&st, id, idea).await?;
+        let text = if from == "desk" { format!("Dismissed: {title}") } else { format!("Not for us: {title}") };
+        return super::trip::decided(&st, &headers, user.account.id, id, idea, from, stub(text, Some(undo)), None)
+            .await;
     }
     let undo = format!("/trips/{id}/ideas/{idea}/restore");
     super::trip::after_desk(&st, &headers, user.account.id, id, "Dismissed.".into(), Some(undo), String::new()).await
@@ -1523,9 +1666,15 @@ pub async fn restore(
     user: WebUser,
     headers: HeaderMap,
     Path((id, idea)): Path<(Uuid, Uuid)>,
+    Query(q): Query<Decide>,
 ) -> Page {
     if !crate::desk::ideas::set_status(&st.pool, user.account.id, id, idea, "new").await? {
         return Err(Error::NotFound);
+    }
+    if let Some(from) = q.place(&headers) {
+        let undo = format!("/trips/{id}/ideas/{idea}/maybe?from={from}");
+        let s = stub(format!("Back on the list: {}", idea_title(&st, id, idea).await?), Some(undo));
+        return super::trip::decided(&st, &headers, user.account.id, id, idea, from, s, None).await;
     }
     super::trip::after_desk(
         &st,
@@ -1596,8 +1745,8 @@ pub async fn v1_options(
     let n = crate::desk::ideas::decide_v1_options(&st, &trip, turn).await?;
     let msg = match (turn, n) {
         (false, _) => "The options stay in the days' notes.".to_string(),
-        (true, 1) => "One option is on its stop's board; its notes stay until you remove them.".to_string(),
-        (true, n) => format!("{n} options are on their stops' boards; their notes stay until you remove them."),
+        (true, 1) => "One option is with its stop's ideas; its notes stay until you remove them.".to_string(),
+        (true, n) => format!("{n} options are with their stops' ideas; their notes stay until you remove them."),
     };
     super::trip::after_desk(&st, &headers, user.account.id, id, msg, None, String::new()).await
 }

@@ -891,14 +891,36 @@
     inline-size: min(26rem, calc(100vw - 2 * var(--space-s)));
     animation: pop-in var(--duration-quick) var(--ease-standard) both;
   }
-  .trip-edit, .trip-more { flex: 0 1 auto; }
-  /* An open editor or menu takes its own line, so it stays inside the head
-     on a phone instead of running past its edge. */
-  .trip-actions > details[open] { flex-basis: 100%; }
-  .trip-actions > details[open] > .edit-form { inline-size: min(26rem, 100%); }
-  /* More: the download, print and delete, apart from the everyday actions. */
-  .trip-menu { display: grid; gap: var(--space-xs); justify-items: start; }
+  /* More: the download, print and delete, apart from the everyday actions,
+     in a popover in the top layer under its button, so the head never
+     changes size (AGENTS.md, "Calm trip view plan"). CSS anchors place it
+     where the browser has them; app.js does elsewhere. */
+  .trip-more { anchor-name: --trip-more; }
+  .trip-menu {
+    inset: auto;
+    margin: 0;
+    gap: var(--space-xs);
+    justify-items: start;
+    inline-size: min(22rem, calc(100vw - 2 * var(--space-s)));
+    padding: var(--space-s);
+    border-radius: var(--radius-m);
+    background: var(--surface-raised);
+    color: var(--text);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-raised);
+  }
+  .trip-menu:popover-open { display: grid; animation: pop-in var(--duration-quick) var(--ease-standard) both; }
+  .trip-menu > * { margin: 0; }
   .trip-menu > * + * { inline-size: 100%; padding-block-start: var(--space-xs); border-block-start: 1px solid var(--line); }
+  @supports (anchor-name: --a) {
+    .trip-menu {
+      position-anchor: --trip-more;
+      inset-block-start: anchor(bottom);
+      inset-inline-end: anchor(right);
+      margin-block-start: var(--space-2xs);
+      position-try-fallbacks: flip-inline, flip-block;
+    }
+  }
   .danger-text { color: var(--danger); }
   .field-row { display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); align-items: end; }
   /* Controls keep an intrinsic width (time pickers most); let them shrink. */
@@ -1090,6 +1112,112 @@
     box-shadow: 0 0 0 2px var(--surface);
   }
   .desk-fold { margin: 0; }
+  /* What waits for a decision (AGENTS.md, "Calm trip view plan"): a count
+     on the folded rail, a floating button below 72rem while the overlay
+     is closed (it floats, so it moves nothing), "Waiting for you" in the
+     column. */
+  .desk-count:empty { display: none; }
+  .desk-count {
+    min-inline-size: 1.5rem;
+    margin-block-start: var(--space-3xs);
+    padding: 0 var(--space-3xs);
+    border-radius: var(--radius-round);
+    color: var(--sunrise);
+    background: color-mix(in oklab, var(--sunrise) 16%, var(--surface));
+    font-size: var(--step--1);
+    font-weight: var(--weight-bold);
+    text-align: center;
+  }
+  .desk-pill {
+    position: fixed;
+    z-index: 15;
+    inset-inline-end: var(--space-s);
+    inset-block-end: calc(var(--tab-height) + var(--space-s) + env(safe-area-inset-bottom));
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-height: var(--tap);
+    padding: var(--space-2xs) var(--space-s);
+    border-radius: var(--radius-round);
+    border: 1.5px dashed color-mix(in oklab, var(--sunrise) 70%, var(--line));
+    background: var(--surface-raised);
+    color: var(--sunrise);
+    box-shadow: var(--shadow-raised);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+    animation: toast-in var(--duration-moderate) var(--ease-emphasized) both;
+  }
+  .desk-pill[hidden], .desk-host:has(> .desk:not([data-resting])) > .desk-pill { display: none; }
+  @media (min-width: 48rem) { .desk-pill { inset-block-end: var(--space-m); } }
+  .desk-waiting { display: grid; gap: var(--space-xs); }
+  .desk-waiting[hidden] { display: none; }
+  .desk-waiting > h3, .desk-ideas > h3 { margin: 0; font-size: var(--step-0); color: var(--sunrise); }
+  .waiting-proposal {
+    display: grid;
+    gap: var(--space-xs);
+    padding: var(--space-s);
+    border-radius: var(--radius-l);
+    border: 1.5px dashed color-mix(in oklab, var(--sunrise) 70%, var(--line));
+    background: color-mix(in oklab, var(--sunrise) 6%, var(--surface));
+  }
+  .waiting-proposal > p, .waiting-proposal form { margin: 0; }
+  /* A stop's ideas in the column: compact cards, the photo a thumbnail. */
+  .desk-ideas { display: grid; gap: var(--space-xs); }
+  .desk-ideas > .hint { margin: 0; }
+  .desk-idea-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+  .desk-idea {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    gap: var(--space-2xs) var(--space-s);
+    padding: var(--space-s);
+    border-radius: var(--radius-l);
+    background: var(--surface);
+    border: 1.5px dashed color-mix(in oklab, var(--sunrise) 60%, var(--line));
+  }
+  .desk-idea[draggable] { cursor: grab; }
+  .desk-idea-photo { inline-size: 4.5rem; block-size: auto; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-m); }
+  .desk-idea-body { display: grid; gap: var(--space-3xs); grid-column: 1 / -1; min-inline-size: 0; align-content: start; }
+  .desk-idea-photo + .desk-idea-body { grid-column: 2; }
+  .desk-idea-body > p { margin: 0; }
+  .desk-idea-body a .icon { display: inline-block; vertical-align: -0.25em; margin-inline-end: var(--space-3xs); }
+  .desk-idea .idea-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .desk-idea-actions { display: grid; gap: var(--space-2xs); grid-column: 1 / -1; }
+  .desk-idea-actions form { margin: 0; }
+  .desk-idea-actions .inline-form > select { flex: 1 1 8rem; min-inline-size: 0; }
+  /* A decided card folds to one line with Undo (app.js eases the height). */
+  .idea-stub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3xs) var(--space-s);
+    align-self: start;
+    padding: var(--space-2xs) var(--space-s);
+    border-radius: var(--radius-l);
+    border: 1px solid var(--line);
+    background: var(--surface-raised);
+    color: var(--text-muted);
+    font-size: var(--step--1);
+  }
+  .idea-stub > p { flex: 1 1 12rem; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+  .idea-stub .quiet-button { min-height: auto; padding-block: var(--space-3xs); color: var(--brand); }
+  /* A stop's ideas wait in the column; the stop shows how many. */
+  .ideas-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-height: var(--tap);
+    padding: var(--space-2xs) var(--space-s);
+    border-radius: var(--radius-round);
+    color: var(--sunrise);
+    background: color-mix(in oklab, var(--sunrise) 14%, var(--surface));
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+  .ideas-chip:hover { background: color-mix(in oklab, var(--sunrise) 22%, var(--surface)); }
+  @media (min-width: 72rem) {
+    .desk-pill { display: none; }
+  }
   @media (min-width: 72rem) {
     .trip-layout:has(> .desk-host) { grid-template-columns: minmax(0, 1fr) var(--desk-width); }
     .trip-layout:has(> .desk-host[data-desk="folded"]) { grid-template-columns: minmax(0, 1fr) 3rem; }
@@ -1342,7 +1470,7 @@
   .held-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
   .held-run form { margin: 0; }
 
-  /* A change proposal waiting above the itinerary. */
+  /* A question about the trip above the itinerary (v1 options). */
   .proposal {
     display: grid;
     gap: var(--space-xs);
@@ -1475,9 +1603,7 @@
   .route-more { display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-xs); }
   .route-more > details[open] { flex-basis: 100%; }
 
-  /* A stop's ideas board. */
-  .ideas { display: grid; gap: var(--space-xs); }
-  .ideas > h3 { display: flex; align-items: center; gap: var(--space-2xs); margin: 0; font-size: var(--step-1); color: var(--sunrise); }
+  /* Idea cards (the Wishlist's). */
   .idea-list { display: grid; gap: var(--space-s); margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
   .idea {
     display: grid;
@@ -1715,7 +1841,7 @@
 
     .side-nav, .tab-bar, .trip-actions, details.edit, .add-stop,
     .quick-add, .sheet-host, .desk-host, .preview-bar, .view-bar, #flash, .tz-suggest, .stop-passing, .icon-button,
-    .ideas, .ghosts, .proposal, .stop-tools, .view-tabs, .route-tools, .route-more,
+    .ideas-chip, .ghosts, .proposal, .stop-tools, .view-tabs, .route-tools, .route-more,
     .route-head .button-row, .nights-step .icon-button, .route-mark, .route-ghost, .wishlist {
       display: none !important;
     }

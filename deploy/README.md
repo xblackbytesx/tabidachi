@@ -1,30 +1,34 @@
 # Deploying Tabidachi
 
 The released image `ghcr.io/xblackbytesx/tabidachi` behind Traefik, with
-Postgres 17. Tags: `X.Y.Z`, `X.Y`, `X`, `latest`.
+Postgres 17. Tags: `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on).
 
-Running Tabidachi 1? From 2.0.0, `latest` is Tabidachi 2, a new app with
-its own database: pin your v1 image to its release first, and read
+Running Tabidachi 1.x? This is a rewrite that starts its version numbers
+again at 0.1.0. From 0.1.0, `latest` is the new app, with its own
+database: pin your v1 image to its release first, and read
 [docs/moving-from-v1.md](../docs/moving-from-v1.md).
 
 ## Files
 
-Copy `docker-compose.yml` and `../.env.example` (as `.env`) into your stack.
+Copy `docker-compose.yml` and `.env.example` (as `.env`) from this folder
+into your stack, and fill in `.env`.
 
 ```sh
 mkdir -p $DOCKER_ROOT/tabidachi/database $DOCKER_ROOT/tabidachi/data
-sudo chown 1000:1000 $DOCKER_ROOT/tabidachi/data
+sudo chown 1000:1000 $DOCKER_ROOT/tabidachi/data   # or your PUID:PGID
 ```
 
-Trips live in Postgres; cover pictures live in `data/` (mounted at
-`/data`, written as uid 1000). The app runs with a read-only root
+Trips live in Postgres; cover pictures and the map tile cache live in
+`data/` (mounted at `/data`, written as `PUID:PGID`, 1000 by default). The app runs with a read-only root
 filesystem and refuses to start when `/data` is not writable.
 
 ## Configuration
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `DATABASE_URL` | yes | Postgres connection string |
+| `POSTGRES_PASSWORD` | yes | The database password. The compose file builds `DATABASE_URL` from it, `POSTGRES_USER` and `POSTGRES_DB` (both `tabidachi` by default) |
+| `DOMAIN`, `SUBDOMAIN`, `CERT_RESOLVER`, `DOCKER_ROOT` | yes | The host name (`SUBDOMAIN.DOMAIN`), your Traefik certificate resolver, and where the two folders live |
+| `TABIDACHI_VERSION`, `PUID`, `PGID` | no | The release to run (default `latest`), and the user the app runs as (default 1000) |
 | `TABIDACHI_SECRET_KEY` | yes | 32 random bytes, base64. Encrypts agent credentials and private trip values at rest |
 | `TABIDACHI_PUBLIC_URL` | no | The address people use, for invite links. Default: the request's host |
 | `TABIDACHI_BEHIND_PROXY` | no | `true` behind Traefik: login throttling uses the client address Traefik adds to `X-Forwarded-For`. Default off (the header is ignored) |
@@ -68,10 +72,12 @@ comes from the cover lookup above.
 ## DNS and ports
 
 - One host name, e.g. `tabidachi.example.com`, routed by Traefik to port 8080.
-- The router uses the `https-redirect`, `non-www` and `secure-headers` file
-  middlewares. **Leave `gzip-compress` off**: the server compresses its own
+- The router has no middlewares of its own; add yours with a
+  `traefik.http.routers.tabidachi-app-secure.middlewares=...` label (an
+  http to https redirect usually lives on the entrypoint). **Leave
+  compression off**: the server compresses its own
   pages, and Traefik v3 also compresses server-sent events, which stalls the
-  live updates the agent panel uses (learned in tripsmith).
+  live updates the agent panel uses.
 - The server sets its own Content-Security-Policy; if `secure-headers` also
   sets one, the stricter combination applies and must still allow
   `script-src 'self'`, `style-src 'self'`, `img-src 'self'` and

@@ -1,0 +1,70 @@
+# make screenshots: a throwaway server with the demo trips (demo/), seeded
+# and photographed. Nothing persists but docs/screenshots and demo/out.
+# The server needs the internet: cover photos and map tiles.
+name: tabidachi-screenshots
+
+x-server: &server
+  image: tabidachi:screenshots
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  environment:
+    DATABASE_URL: postgres://tabidachi:tabidachi@postgres:5432/tabidachi
+    TABIDACHI_SECRET_KEY: c2NyZWVuc2hvdHMtb25seS1ub3QtYS1yZWFsLWtleSE=
+    TABIDACHI_PUBLIC_URL: http://tabidachi:8080
+    TABIDACHI_COOKIE_SECURE: "false"
+    TABIDACHI_OVERPASS_URL: ""
+    TABIDACHI_WIKIVOYAGE_URL: ""
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: tabidachi
+      POSTGRES_PASSWORD: tabidachi
+      POSTGRES_DB: tabidachi
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tabidachi"]
+      interval: 2s
+      retries: 30
+
+  account:
+    <<: *server
+    command: ["sh", "-c", "tabidachi create-admin aiko@example.com && echo 'correct horse battery' | tabidachi set-password aiko@example.com"]
+
+  tabidachi:
+    <<: *server
+    depends_on:
+      account:
+        condition: service_completed_successfully
+    tmpfs:
+      - /data:uid=1000,gid=1000
+
+  agent:
+    image: docker.io/library/python:3.12-slim-bookworm
+    command: ["python", "-I", "/demo/agent.py", "8642"]
+    volumes:
+      - ../demo:/demo:ro
+
+  shooter:
+    image: tabidachi-screenshots-tools
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.screenshots
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      TABIDACHI_URL: http://tabidachi:8080
+      TABIDACHI_AGENT: http://agent:8642
+      TABIDACHI_EMAIL: aiko@example.com
+      TABIDACHI_PASSWORD: correct horse battery
+    depends_on:
+      - tabidachi
+      - agent
+    volumes:
+      - ..:/src

@@ -1,0 +1,1545 @@
+{
+  "format": "tabidachi-trip",
+  "version": 2,
+  "id": "1de3a722-9c73-5607-900d-794f5741496c",
+  "title": "Japan in spring",
+  "start_date": "2027-03-30",
+  "stops": [
+    {
+      "id": "18b8f5be-37e0-5b61-880b-f41a9adecda6",
+      "name": "Tokyo",
+      "place": "92dc6074-e532-564e-a015-15720c5b2209",
+      "nights": 4,
+      "tz": "Asia/Tokyo",
+      "stay": {
+        "booking": {
+          "id": "ea574853-1ae9-513f-87da-39390c17545b",
+          "status": "booked",
+          "provider": ""
+        },
+        "name": "Hotel Gracery Shinjuku",
+        "place": "29bfba65-0106-503e-b32f-7cfed82a89f9",
+        "check_in": "15:00:00",
+        "check_out": "11:00:00"
+      },
+      "cover": null,
+      "days": [
+        {
+          "label": "Arrival",
+          "notes": "",
+          "items": [
+            {
+              "id": "3ac4c135-b46f-5f36-897c-fc734310dc29",
+              "kind": "transit",
+              "title": "Flight to Tokyo",
+              "start": "17:25:00",
+              "end": "14:55:00",
+              "duration_min": null,
+              "place": null,
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "390ca3af-926d-55bb-b4fe-13df6afafcc6",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": [
+                {
+                  "mode": "flight",
+                  "carrier": "Finnair",
+                  "from": {
+                    "name": "Helsinki",
+                    "code": "HEL",
+                    "place": "cf81cbf3-9c52-53bd-87b5-d4e64100900b",
+                    "time": "17:25:00",
+                    "day_offset": 0,
+                    "tz": "Europe/Helsinki"
+                  },
+                  "to": {
+                    "name": "Tokyo Haneda",
+                    "code": "HND",
+                    "place": "a908f3ec-95b5-529f-bcd8-d5e39ef50da5",
+                    "time": "14:55:00",
+                    "day_offset": 1,
+                    "tz": "Asia/Tokyo"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "d7b59a4c-557b-58ed-abe9-34ad4bf25c46",
+              "kind": "transit",
+              "title": "Limousine bus to Shinjuku",
+              "start": "16:00:00",
+              "end": "17:00:00",
+              "duration_min": null,
+              "place": "a908f3ec-95b5-529f-bcd8-d5e39ef50da5",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "9b69fe31-3e47-52ce-a200-ad6fc5606386",
+              "kind": "meal",
+              "title": "Yakitori under the tracks",
+              "start": "19:30:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "54962007-10e3-5dac-8995-5b10684711e5",
+              "notes": "Tiny counters, cash only. Pick one with free seats and point at the menu.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Old Tokyo",
+          "notes": "",
+          "items": [
+            {
+              "id": "93b127e6-9962-5aed-b552-34261d62b9d5",
+              "kind": "activity",
+              "title": "Senso-ji at opening",
+              "start": "08:00:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "fdc37b0f-7d02-528b-91a3-2fd6e6aec33c",
+              "notes": "The main hall opens at 6; the shops along Nakamise wake up around 9.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "82126783-8bb1-57ab-bd01-3c844c9cc9fc",
+              "kind": "meal",
+              "title": "Melon pan and coffee",
+              "start": "09:45:00",
+              "end": null,
+              "duration_min": 30,
+              "place": "fdc37b0f-7d02-528b-91a3-2fd6e6aec33c",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "7eb4afda-dd07-5fc2-9ade-ce8517a08433",
+              "kind": "activity",
+              "title": "Yanaka Ginza",
+              "start": "11:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "91678e84-c10d-5710-8e81-e68e1883c4f0",
+              "notes": "The old shopping street, cats and all. Walk on through Yanaka cemetery.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "b067931f-70c8-54bc-b7e3-5c1f8143554e",
+              "kind": "activity",
+              "title": "Shinjuku Gyoen in bloom",
+              "start": "15:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "8581f0b6-5345-57fc-945a-8ab89105fdce",
+              "notes": "Over a thousand cherry trees. No alcohol allowed inside.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Shrines and the crossing",
+          "notes": "",
+          "items": [
+            {
+              "id": "9deea39c-863a-502c-adeb-80b6a21a3ab9",
+              "kind": "activity",
+              "title": "Meiji Jingu",
+              "start": "09:00:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "13535904-d2d3-5c12-b477-4f1e239cc4e5",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "01d310de-8d51-5434-8091-338f4606758b",
+              "kind": "activity",
+              "title": "Shibuya Crossing and Sky",
+              "start": "11:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "49b37706-6e35-50ef-8345-cf304ac6c008",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "1436eb21-623f-5cae-b732-d99701e9c661",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": []
+            },
+            {
+              "id": "9bc06800-7ff3-5f89-89e7-fc5871c828fe",
+              "kind": "meal",
+              "title": "Ebisu Yokocho",
+              "start": "19:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "f73dce76-a447-5c0a-becf-f967b62bb64a",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Tsukiji and teamLab",
+          "notes": "",
+          "items": [
+            {
+              "id": "892184c4-36e1-531c-b654-555e87360744",
+              "kind": "meal",
+              "title": "Breakfast at Tsukiji Outer Market",
+              "start": "08:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "d7ff5b2a-26f9-5159-b1ec-4f3217a9c4a5",
+              "notes": "Tamagoyaki on a stick, then the tuna counters.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "8f63a605-b64a-5e5b-8279-f37a6663b1e3",
+              "kind": "activity",
+              "title": "teamLab Planets",
+              "start": "11:30:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "55c6000b-4541-588f-b94d-1ca5a09b9ec5",
+              "notes": "You walk barefoot through water: wear shorts or trousers that roll up.",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "98f70e7c-9269-5315-ad10-bd50d7a7afd0",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": []
+            },
+            {
+              "id": "11d76f2e-7580-5c07-86a7-341ac38519ae",
+              "kind": "note",
+              "title": "Pack a small bag for Hakone",
+              "start": null,
+              "end": null,
+              "duration_min": null,
+              "place": null,
+              "notes": "The big cases travel ahead by takkyubin to Kyoto.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2c7787b6-b48b-52a6-b981-13db012d837f",
+      "name": "Hakone",
+      "place": "d414ad6c-c5a6-513f-859e-1cee6119ed47",
+      "nights": 1,
+      "tz": "Asia/Tokyo",
+      "stay": {
+        "booking": {
+          "id": "19a2a662-493b-50ac-bb97-82526861dc89",
+          "status": "booked",
+          "provider": ""
+        },
+        "name": "Gora Kadan",
+        "place": "975af281-a200-5096-86ae-74a3d290b689",
+        "check_in": "15:00:00",
+        "check_out": "11:00:00"
+      },
+      "cover": null,
+      "days": [
+        {
+          "label": "Ryokan night",
+          "notes": "Onsen before dinner and again at dawn.",
+          "items": [
+            {
+              "id": "1350d748-127f-5fdd-87a4-451dbc8608cd",
+              "kind": "transit",
+              "title": "Romancecar to Hakone",
+              "start": "09:00:00",
+              "end": "10:25:00",
+              "duration_min": null,
+              "place": null,
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "a0d7c931-4221-5c6e-85d5-0d0b7954fd1e",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": [
+                {
+                  "mode": "train",
+                  "carrier": "Odakyu Romancecar",
+                  "from": {
+                    "name": "Shinjuku",
+                    "code": "",
+                    "place": "1170b3d4-1250-5fc1-b824-d5de1c49bee3",
+                    "time": "09:00:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  },
+                  "to": {
+                    "name": "Hakone-Yumoto",
+                    "code": "",
+                    "place": "a8949ae5-53f6-5e80-9369-96d20873caaf",
+                    "time": "10:25:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "eadf8fcf-2831-59bb-8a45-2efea0683770",
+              "kind": "activity",
+              "title": "Hakone Open-Air Museum",
+              "start": "11:30:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "8e85b06c-661b-5a82-b1ab-6a752bd42e5c",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "8c851d87-7523-539c-94f4-ecac9f3eb796",
+              "kind": "activity",
+              "title": "Ropeway over Owakudani",
+              "start": "14:00:00",
+              "end": null,
+              "duration_min": 60,
+              "place": "ba045f34-4d21-5377-9869-46acf28666df",
+              "notes": "Black eggs boiled in the hot springs. One adds seven years, they say.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "30d64781-2982-5dcb-9dc1-b92bbc862415",
+              "kind": "activity",
+              "title": "Pirate ship across Lake Ashi",
+              "start": "15:15:00",
+              "end": null,
+              "duration_min": 45,
+              "place": "fa127ec9-febe-56e0-a676-5e23a4d86bd5",
+              "notes": "On a clear day: Mount Fuji over the water.",
+              "url": "",
+              "optional": true,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "04067c7e-1db2-59a7-be87-990c62896ce3",
+              "kind": "meal",
+              "title": "Kaiseki dinner at the ryokan",
+              "start": "18:30:00",
+              "end": null,
+              "duration_min": 150,
+              "place": "975af281-a200-5096-86ae-74a3d290b689",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f248f8b7-e55d-549a-9790-718a50906a55",
+      "name": "Kyoto",
+      "place": "f42b4d18-d70f-5404-af05-6335986eef82",
+      "nights": 4,
+      "tz": "Asia/Tokyo",
+      "stay": {
+        "booking": {
+          "id": "3abe1c1e-0135-5709-a173-e0e2981a8639",
+          "status": "booked",
+          "provider": ""
+        },
+        "name": "Hotel Kanra Kyoto",
+        "place": "f14a68cc-26a3-564e-bf75-5cfd90cafa36",
+        "check_in": "15:00:00",
+        "check_out": "11:00:00"
+      },
+      "cover": null,
+      "days": [
+        {
+          "label": "Into Kyoto",
+          "notes": "",
+          "items": [
+            {
+              "id": "1d66b0c1-e209-54c6-a7db-2630c2fbd390",
+              "kind": "transit",
+              "title": "Shinkansen to Kyoto",
+              "start": "11:52:00",
+              "end": "13:56:00",
+              "duration_min": null,
+              "place": null,
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "3498abb0-711c-5a5b-836d-1cc254be1212",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": [
+                {
+                  "mode": "train",
+                  "carrier": "Tokaido Shinkansen Hikari",
+                  "from": {
+                    "name": "Odawara",
+                    "code": "",
+                    "place": "889a01e7-d9de-5bfa-94c9-0b30ff3d7aa4",
+                    "time": "11:52:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  },
+                  "to": {
+                    "name": "Kyoto",
+                    "code": "",
+                    "place": "a0aadbce-7304-51af-9d6c-445e8c02f185",
+                    "time": "13:56:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "c3d9dd84-d901-5751-8440-38533a120242",
+              "kind": "activity",
+              "title": "Kiyomizu-dera and Ninenzaka",
+              "start": "15:30:00",
+              "end": null,
+              "duration_min": 150,
+              "place": "d320e951-ac6e-59ab-8756-76cea64dc58d",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "27105161-d590-53eb-93f9-cc5ad5d6e0ea",
+              "kind": "meal",
+              "title": "Dinner in Pontocho",
+              "start": "19:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "2999f0c9-8403-5ca9-8a1b-b96a683373dd",
+              "notes": "The narrow lane along the river. Ask for a table on the yuka.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Fushimi Inari at dawn",
+          "notes": "",
+          "items": [
+            {
+              "id": "d4400e3a-ccf3-5c5f-958f-e1f0ddb3878e",
+              "kind": "activity",
+              "title": "Fushimi Inari",
+              "start": "06:30:00",
+              "end": null,
+              "duration_min": 180,
+              "place": "00f72031-5573-583d-80db-68394a61a5b6",
+              "notes": "Ten thousand torii gates. Go early, climb past the Yotsutsuji crossing.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "6a24b033-4024-5b04-9575-f8bd6ef82b96",
+              "kind": "meal",
+              "title": "Nishiki Market lunch",
+              "start": "12:00:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "aa932f1c-461d-5040-9b62-d9bb47199515",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "717b4f13-d904-5835-a23d-ecd40e7b6cd4",
+              "kind": "activity",
+              "title": "Gion at dusk",
+              "start": "17:30:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "d8a1e89d-b9b0-5f85-b9c7-876d133eeada",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Arashiyama",
+          "notes": "",
+          "items": [
+            {
+              "id": "6725b622-2124-541a-bea4-5d19abf6224d",
+              "kind": "activity",
+              "title": "Bamboo grove at opening",
+              "start": "07:30:00",
+              "end": null,
+              "duration_min": 60,
+              "place": "3922b8b5-60ec-5011-b3e9-2cf8c8bc5159",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "d79a9ea1-f4de-5f90-92fd-40732d594d1a",
+              "kind": "activity",
+              "title": "Tenryu-ji garden",
+              "start": "08:45:00",
+              "end": null,
+              "duration_min": 75,
+              "place": "cca100bc-cc8c-5562-9ac8-0add679311fc",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "58f81cbf-b8e2-5597-a348-49f9faf73ade",
+              "kind": "activity",
+              "title": "Kinkaku-ji",
+              "start": "14:00:00",
+              "end": null,
+              "duration_min": 75,
+              "place": "11ff2675-fbeb-5084-808a-80add96ee2ca",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Nara day trip",
+          "notes": "",
+          "items": [
+            {
+              "id": "1ef2ba10-e8ba-55e2-a69f-c783da5846c1",
+              "kind": "transit",
+              "title": "Kintetsu to Nara",
+              "start": "09:10:00",
+              "end": "09:45:00",
+              "duration_min": null,
+              "place": null,
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": [
+                {
+                  "mode": "train",
+                  "carrier": "Kintetsu Limited Express",
+                  "from": {
+                    "name": "Kyoto",
+                    "code": "",
+                    "place": "a0aadbce-7304-51af-9d6c-445e8c02f185",
+                    "time": "09:10:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  },
+                  "to": {
+                    "name": "Kintetsu Nara",
+                    "code": "",
+                    "place": "00ec1ce0-ea52-5157-a9a1-306ce7c6f69f",
+                    "time": "09:45:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "f5d134de-baec-5655-83d1-5ec92c0e3d98",
+              "kind": "activity",
+              "title": "Deer in Nara Park",
+              "start": "10:00:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "00ec1ce0-ea52-5157-a9a1-306ce7c6f69f",
+              "notes": "Shika senbei crackers from the stalls. Bow, and the deer bow back.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "92da1ffa-49c4-5f4b-95d4-3630a8b6f59f",
+              "kind": "activity",
+              "title": "Todai-ji and the great Buddha",
+              "start": "11:45:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "161cb10d-8871-5650-aa9f-fdaf8744b3b8",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f8293760-0768-589b-b8ad-838bf0f0c3e5",
+      "name": "Osaka",
+      "place": "3dc51b04-4ca3-57e7-a232-5a514e0d40f8",
+      "nights": 2,
+      "tz": "Asia/Tokyo",
+      "stay": {
+        "booking": {
+          "id": "57138418-5e9a-5761-9bab-19ce25f22448",
+          "status": "booked",
+          "provider": ""
+        },
+        "name": "Cross Hotel Osaka",
+        "place": "bae7af67-eef5-5128-8c56-3ca3c4040e04",
+        "check_in": "15:00:00",
+        "check_out": "11:00:00"
+      },
+      "cover": null,
+      "days": [
+        {
+          "label": "Street food",
+          "notes": "",
+          "items": [
+            {
+              "id": "791728d2-24ca-51fc-b7af-82e7b4d17b4d",
+              "kind": "transit",
+              "title": "Special Rapid to Osaka",
+              "start": "10:15:00",
+              "end": "10:45:00",
+              "duration_min": null,
+              "place": null,
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": [
+                {
+                  "mode": "train",
+                  "carrier": "JR Special Rapid",
+                  "from": {
+                    "name": "Kyoto",
+                    "code": "",
+                    "place": "a0aadbce-7304-51af-9d6c-445e8c02f185",
+                    "time": "10:15:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  },
+                  "to": {
+                    "name": "Osaka",
+                    "code": "",
+                    "place": "3dc51b04-4ca3-57e7-a232-5a514e0d40f8",
+                    "time": "10:45:00",
+                    "day_offset": 0,
+                    "tz": "Asia/Tokyo"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "be8ed49b-810c-5133-997c-9b3d473baed0",
+              "kind": "activity",
+              "title": "Osaka Castle park",
+              "start": "11:30:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "052072a9-7cf3-5352-91a6-494d8fd6c793",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "1e90f462-527b-5c4c-b0e2-d4fb1878a350",
+              "kind": "meal",
+              "title": "Kuromon Market",
+              "start": "14:00:00",
+              "end": null,
+              "duration_min": 60,
+              "place": "87b9fa15-acb0-5ff9-87b6-7a7c16a77711",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "336cf875-5bc6-533f-8127-896161c40711",
+              "kind": "meal",
+              "title": "Takoyaki along Dotonbori",
+              "start": "19:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "2505cecb-dae3-56f8-82cd-2398e5b7c321",
+              "notes": "The Glico sign, then follow the queues.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            }
+          ]
+        },
+        {
+          "label": "Last day",
+          "notes": "",
+          "items": [
+            {
+              "id": "831388c5-3b23-51e9-ad33-73006e3fed92",
+              "kind": "activity",
+              "title": "Shinsekai and kushikatsu",
+              "start": "12:00:00",
+              "end": null,
+              "duration_min": 120,
+              "place": "53d676a4-05ef-5e13-aa10-f9ea9494ba61",
+              "notes": "No double dipping in the sauce.",
+              "url": "",
+              "optional": false,
+              "booking": null,
+              "legs": []
+            },
+            {
+              "id": "6eb1a329-8a18-514f-8c48-d3af51d29ba1",
+              "kind": "activity",
+              "title": "Sunset from Umeda Sky",
+              "start": "17:30:00",
+              "end": null,
+              "duration_min": 90,
+              "place": "cd822061-f2d0-53ef-bfd1-c6b3be31d0c3",
+              "notes": "",
+              "url": "",
+              "optional": false,
+              "booking": {
+                "id": "82434648-4dd8-5df4-95ee-dab6d17e9a26",
+                "status": "booked",
+                "provider": ""
+              },
+              "legs": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "home": {
+    "label": "Home",
+    "notes": "",
+    "items": [
+      {
+        "id": "51937266-8106-5549-aaa6-55fea86fede1",
+        "kind": "transit",
+        "title": "Haruka to Kansai Airport",
+        "start": "08:15:00",
+        "end": "09:35:00",
+        "duration_min": null,
+        "place": null,
+        "notes": "",
+        "url": "",
+        "optional": false,
+        "booking": null,
+        "legs": []
+      },
+      {
+        "id": "3b963a02-bcae-5153-9f58-997d3d5234d6",
+        "kind": "transit",
+        "title": "Flight home",
+        "start": "11:00:00",
+        "end": "15:40:00",
+        "duration_min": null,
+        "place": null,
+        "notes": "",
+        "url": "",
+        "optional": false,
+        "booking": {
+          "id": "da46b319-71a4-5b6f-858a-a7af8ed1bed0",
+          "status": "booked",
+          "provider": ""
+        },
+        "legs": [
+          {
+            "mode": "flight",
+            "carrier": "Finnair",
+            "from": {
+              "name": "Osaka Kansai",
+              "code": "KIX",
+              "place": "7bc654df-6e52-55e1-ad64-ff5ff21e74e7",
+              "time": "11:00:00",
+              "day_offset": 0,
+              "tz": "Asia/Tokyo"
+            },
+            "to": {
+              "name": "Helsinki",
+              "code": "HEL",
+              "place": "cf81cbf3-9c52-53bd-87b5-d4e64100900b",
+              "time": "15:40:00",
+              "day_offset": 0,
+              "tz": "Europe/Helsinki"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "brief": {
+    "where": "Japan",
+    "nights": 11,
+    "nights_max": null,
+    "when": "Cherry blossom season",
+    "adults": 2,
+    "children": [],
+    "must_see": [
+      "Fushimi Inari",
+      "A night in a ryokan with an onsen"
+    ],
+    "nice_to_see": [
+      "teamLab Planets",
+      "Mount Fuji from Hakone",
+      "The deer in Nara"
+    ],
+    "avoid": [
+      "Long drives"
+    ],
+    "notes": "Trains only. Slow mornings now and then.",
+    "ends": "2027-04-10",
+    "fixed": []
+  },
+  "places": [
+    {
+      "id": "cf81cbf3-9c52-53bd-87b5-d4e64100900b",
+      "name": "Helsinki Airport",
+      "area": "Vantaa",
+      "country": "Finland",
+      "address": "",
+      "lat": 60.3172,
+      "lon": 24.9633,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Europe/Helsinki"
+    },
+    {
+      "id": "a908f3ec-95b5-529f-bcd8-d5e39ef50da5",
+      "name": "Haneda Airport",
+      "area": "Ota, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.5494,
+      "lon": 139.7798,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "92dc6074-e532-564e-a015-15720c5b2209",
+      "name": "Tokyo",
+      "area": "Kanto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6812,
+      "lon": 139.7671,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "29bfba65-0106-503e-b32f-7cfed82a89f9",
+      "name": "Hotel Gracery Shinjuku",
+      "area": "Shinjuku, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.695,
+      "lon": 139.702,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "54962007-10e3-5dac-8995-5b10684711e5",
+      "name": "Omoide Yokocho",
+      "area": "Shinjuku, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.693,
+      "lon": 139.6995,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "fdc37b0f-7d02-528b-91a3-2fd6e6aec33c",
+      "name": "Senso-ji",
+      "area": "Asakusa, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.7148,
+      "lon": 139.7967,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "91678e84-c10d-5710-8e81-e68e1883c4f0",
+      "name": "Yanaka Ginza",
+      "area": "Yanaka, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.7276,
+      "lon": 139.766,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "13535904-d2d3-5c12-b477-4f1e239cc4e5",
+      "name": "Meiji Jingu",
+      "area": "Shibuya, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6764,
+      "lon": 139.6993,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "49b37706-6e35-50ef-8345-cf304ac6c008",
+      "name": "Shibuya Crossing",
+      "area": "Shibuya, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6595,
+      "lon": 139.7005,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "d7ff5b2a-26f9-5159-b1ec-4f3217a9c4a5",
+      "name": "Tsukiji Outer Market",
+      "area": "Chuo, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6654,
+      "lon": 139.7707,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "55c6000b-4541-588f-b94d-1ca5a09b9ec5",
+      "name": "teamLab Planets",
+      "area": "Toyosu, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6491,
+      "lon": 139.7898,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "8581f0b6-5345-57fc-945a-8ab89105fdce",
+      "name": "Shinjuku Gyoen",
+      "area": "Shinjuku, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6852,
+      "lon": 139.71,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "f73dce76-a447-5c0a-becf-f967b62bb64a",
+      "name": "Ebisu Yokocho",
+      "area": "Ebisu, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6467,
+      "lon": 139.7101,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "1170b3d4-1250-5fc1-b824-d5de1c49bee3",
+      "name": "Shinjuku Station",
+      "area": "Shinjuku, Tokyo",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.6896,
+      "lon": 139.7006,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "d414ad6c-c5a6-513f-859e-1cee6119ed47",
+      "name": "Hakone",
+      "area": "Kanagawa",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.2324,
+      "lon": 139.1069,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "a8949ae5-53f6-5e80-9369-96d20873caaf",
+      "name": "Hakone-Yumoto Station",
+      "area": "Hakone",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.2326,
+      "lon": 139.105,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "975af281-a200-5096-86ae-74a3d290b689",
+      "name": "Gora Kadan",
+      "area": "Gora, Hakone",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.2475,
+      "lon": 139.047,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "8e85b06c-661b-5a82-b1ab-6a752bd42e5c",
+      "name": "Hakone Open-Air Museum",
+      "area": "Ninotaira, Hakone",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.2446,
+      "lon": 139.0503,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "ba045f34-4d21-5377-9869-46acf28666df",
+      "name": "Owakudani",
+      "area": "Hakone",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.244,
+      "lon": 139.02,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "fa127ec9-febe-56e0-a676-5e23a4d86bd5",
+      "name": "Lake Ashi",
+      "area": "Hakone",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.205,
+      "lon": 139.025,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "889a01e7-d9de-5bfa-94c9-0b30ff3d7aa4",
+      "name": "Odawara Station",
+      "area": "Odawara",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.2564,
+      "lon": 139.155,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "f42b4d18-d70f-5404-af05-6335986eef82",
+      "name": "Kyoto",
+      "area": "Kansai",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.0116,
+      "lon": 135.7681,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "a0aadbce-7304-51af-9d6c-445e8c02f185",
+      "name": "Kyoto Station",
+      "area": "Shimogyo, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.9858,
+      "lon": 135.7588,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "f14a68cc-26a3-564e-bf75-5cfd90cafa36",
+      "name": "Hotel Kanra Kyoto",
+      "area": "Shimogyo, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.9937,
+      "lon": 135.7588,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "00f72031-5573-583d-80db-68394a61a5b6",
+      "name": "Fushimi Inari Taisha",
+      "area": "Fushimi, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.9671,
+      "lon": 135.7727,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "d320e951-ac6e-59ab-8756-76cea64dc58d",
+      "name": "Kiyomizu-dera",
+      "area": "Higashiyama, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.9949,
+      "lon": 135.785,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "ec68a448-1de2-5631-a75f-4fd8b2c311f6",
+      "name": "Ninenzaka",
+      "area": "Higashiyama, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.9981,
+      "lon": 135.7808,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "d8a1e89d-b9b0-5f85-b9c7-876d133eeada",
+      "name": "Hanamikoji Street",
+      "area": "Gion, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.0037,
+      "lon": 135.7751,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "2999f0c9-8403-5ca9-8a1b-b96a683373dd",
+      "name": "Pontocho",
+      "area": "Nakagyo, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.005,
+      "lon": 135.771,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "aa932f1c-461d-5040-9b62-d9bb47199515",
+      "name": "Nishiki Market",
+      "area": "Nakagyo, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.005,
+      "lon": 135.7649,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "3922b8b5-60ec-5011-b3e9-2cf8c8bc5159",
+      "name": "Arashiyama Bamboo Grove",
+      "area": "Arashiyama, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.017,
+      "lon": 135.6713,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "cca100bc-cc8c-5562-9ac8-0add679311fc",
+      "name": "Tenryu-ji",
+      "area": "Arashiyama, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.0156,
+      "lon": 135.6738,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "11ff2675-fbeb-5084-808a-80add96ee2ca",
+      "name": "Kinkaku-ji",
+      "area": "Kita, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.0394,
+      "lon": 135.7292,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "56100682-172c-5eb4-a9bb-2056f5c0c78e",
+      "name": "Philosopher's Path",
+      "area": "Sakyo, Kyoto",
+      "country": "Japan",
+      "address": "",
+      "lat": 35.027,
+      "lon": 135.7944,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "00ec1ce0-ea52-5157-a9a1-306ce7c6f69f",
+      "name": "Nara Park",
+      "area": "Nara",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6851,
+      "lon": 135.843,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "161cb10d-8871-5650-aa9f-fdaf8744b3b8",
+      "name": "Todai-ji",
+      "area": "Nara",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.689,
+      "lon": 135.8398,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "3dc51b04-4ca3-57e7-a232-5a514e0d40f8",
+      "name": "Osaka",
+      "area": "Kansai",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6937,
+      "lon": 135.5023,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "bae7af67-eef5-5128-8c56-3ca3c4040e04",
+      "name": "Cross Hotel Osaka",
+      "area": "Chuo, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.67,
+      "lon": 135.5016,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "2505cecb-dae3-56f8-82cd-2398e5b7c321",
+      "name": "Dotonbori",
+      "area": "Chuo, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6687,
+      "lon": 135.5013,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "052072a9-7cf3-5352-91a6-494d8fd6c793",
+      "name": "Osaka Castle",
+      "area": "Chuo, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6873,
+      "lon": 135.5262,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "87b9fa15-acb0-5ff9-87b6-7a7c16a77711",
+      "name": "Kuromon Market",
+      "area": "Chuo, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6655,
+      "lon": 135.5066,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "53d676a4-05ef-5e13-aa10-f9ea9494ba61",
+      "name": "Shinsekai",
+      "area": "Naniwa, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.6525,
+      "lon": 135.5063,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "cd822061-f2d0-53ef-bfd1-c6b3be31d0c3",
+      "name": "Umeda Sky Building",
+      "area": "Kita, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.7053,
+      "lon": 135.4906,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    },
+    {
+      "id": "7bc654df-6e52-55e1-ad64-ff5ff21e74e7",
+      "name": "Kansai International Airport",
+      "area": "Izumisano, Osaka",
+      "country": "Japan",
+      "address": "",
+      "lat": 34.432,
+      "lon": 135.2304,
+      "osm_type": "",
+      "osm_id": 0,
+      "tz": "Asia/Tokyo"
+    }
+  ],
+  "phrasebooks": [
+    {
+      "language": "Japanese",
+      "phrases": [
+        {
+          "category": "Basics",
+          "english": "Hello",
+          "local": "こんにちは",
+          "pronunciation": "konnichiwa",
+          "notes": ""
+        },
+        {
+          "category": "Basics",
+          "english": "Thank you very much",
+          "local": "ありがとうございます",
+          "pronunciation": "arigatou gozaimasu",
+          "notes": ""
+        },
+        {
+          "category": "Basics",
+          "english": "Excuse me",
+          "local": "すみません",
+          "pronunciation": "sumimasen",
+          "notes": "Also for getting a waiter's attention."
+        },
+        {
+          "category": "Food",
+          "english": "This one, please",
+          "local": "これをください",
+          "pronunciation": "kore o kudasai",
+          "notes": "Point at the menu."
+        },
+        {
+          "category": "Food",
+          "english": "It was delicious",
+          "local": "ごちそうさまでした",
+          "pronunciation": "gochisousama deshita",
+          "notes": "On the way out."
+        },
+        {
+          "category": "Getting around",
+          "english": "Where is the station?",
+          "local": "駅はどこですか",
+          "pronunciation": "eki wa doko desu ka",
+          "notes": ""
+        }
+      ]
+    }
+  ],
+  "private_included": true,
+  "private": [
+    {
+      "owner": {
+        "kind": "item",
+        "id": "3ac4c135-b46f-5f36-897c-fc734310dc29"
+      },
+      "class": "flight_numbers",
+      "label": "Flight number",
+      "value": "AY61"
+    },
+    {
+      "owner": {
+        "kind": "item",
+        "id": "01d310de-8d51-5434-8091-338f4606758b"
+      },
+      "class": "booking_refs",
+      "label": "Ticket",
+      "value": "SKY-4471-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "item",
+        "id": "8f63a605-b64a-5e5b-8279-f37a6663b1e3"
+      },
+      "class": "booking_refs",
+      "label": "Ticket",
+      "value": "TLP-20270402-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "stop",
+        "id": "18b8f5be-37e0-5b61-880b-f41a9adecda6"
+      },
+      "class": "booking_refs",
+      "label": "Booking",
+      "value": "GRC-58212-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "stop",
+        "id": "2c7787b6-b48b-52a6-b981-13db012d837f"
+      },
+      "class": "booking_refs",
+      "label": "Booking",
+      "value": "KDN-90317-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "stop",
+        "id": "f248f8b7-e55d-549a-9790-718a50906a55"
+      },
+      "class": "booking_refs",
+      "label": "Booking",
+      "value": "KNR-44810-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "item",
+        "id": "6eb1a329-8a18-514f-8c48-d3af51d29ba1"
+      },
+      "class": "booking_refs",
+      "label": "Ticket",
+      "value": "UMS-1208-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "stop",
+        "id": "f8293760-0768-589b-b8ad-838bf0f0c3e5"
+      },
+      "class": "booking_refs",
+      "label": "Booking",
+      "value": "CRS-73390-DEMO"
+    },
+    {
+      "owner": {
+        "kind": "item",
+        "id": "3b963a02-bcae-5153-9f58-997d3d5234d6"
+      },
+      "class": "flight_numbers",
+      "label": "Flight number",
+      "value": "AY68"
+    },
+    {
+      "owner": {
+        "kind": "trip"
+      },
+      "class": "travelers",
+      "label": "Travelers",
+      "value": "Two adults (demo)"
+    }
+  ]
+}

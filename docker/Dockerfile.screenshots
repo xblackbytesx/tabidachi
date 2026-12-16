@@ -1,0 +1,13 @@
+# The README's pictures (make screenshots): Python and headless Chromium,
+# with Roboto as the UI font and Noto CJK for Japanese. Playwright's
+# bundled node needs libatomic1, which the slim image lacks.
+FROM python:3.12-slim-bookworm
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1
+COPY docker/screenshots-fonts.conf /etc/fonts/local.conf
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 fonts-roboto-unhinted fonts-noto-cjk \
+    && pip install playwright==1.66.0 \
+    && playwright install --with-deps chromium-headless-shell \
+    && rm -rf /var/lib/apt/lists/* /usr/share/fonts/truetype/roboto/unhinted/RobotoCondensed-* \
+    && fc-cache -f \
+    && chmod -R a+rX /ms-playwright
+WORKDIR /src

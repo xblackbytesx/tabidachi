@@ -1,0 +1,7 @@
+{%- import "_waiting.html" as waiting -%}
+{#- Sent with every itinerary answer: what waits, out of band. Expects
+    `trip` and `w`. -#}
+{%- let n = self.changes() -%}
+{% call waiting::count(n, true) %}{% endcall %}
+{% call waiting::pill(trip, n, true) %}{% endcall %}
+{% call waiting::section(trip, w, true) %}{% endcall %}

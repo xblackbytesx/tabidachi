@@ -1,0 +1,38 @@
+{%- import "_icons.html" as icons -%}
+{#- A stop's idea in the agent column, and the stub a decided card folds
+    to (AGENTS.md, "Calm trip view plan"). -#}
+
+{%- macro desk_card(tid, c) -%}
+<li class="desk-idea{% if c.kept %} idea-kept{% endif %}" id="desk-idea-{{ c.id }}" data-idea="{{ c.id }}" data-smooth draggable="true">
+  {% if let Some(img) = c.image %}<img class="desk-idea-photo" src="/images/{{ img }}/640" width="640" height="360" alt="" loading="lazy" decoding="async">{% endif %}
+  <div class="desk-idea-body">
+    <p class="chips"><span class="chip chip-idea">{{ c.kind }}</span>{% if !c.minutes.is_empty() %}<span class="chip">{{ c.minutes }}</span>{% endif %}{% if !c.tickets.is_empty() %}<span class="chip{% if c.tickets_needed %} chip-tickets{% endif %}">{{ c.tickets }}</span>{% endif %}{% if c.kept %}<span class="chip">kept</span>{% endif %}</p>
+    <p class="idea-title">{{ c.title }}</p>
+    {% if !c.place.is_empty() %}<p class="meta idea-place">{% call icons::icon("pin") %}{% endcall %}{{ c.place }}</p>{% endif %}
+    {% if !c.why.is_empty() %}<p class="idea-why">{{ c.why }}</p>{% endif %}
+    {% if !c.tickets_note.is_empty() %}<p class="meta">{{ c.tickets_note }}</p>{% endif %}
+    {% if !c.notes.is_empty() %}<p class="meta">{{ c.notes }}</p>{% endif %}
+    {% if let Some(l) = c.link %}<p class="meta"><a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{% call icons::icon("link") %}{% endcall %}{{ l.host }}</a> <span class="hint">from the agent</span></p>{% endif %}
+    {% if !c.source.is_empty() %}<p class="meta">From {{ c.source }}</p>{% endif %}
+  </div>
+  <div class="desk-idea-actions">
+    {% if !c.days.is_empty() %}
+    <form class="inline-form" method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/place" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/place?from=desk" hx-target="closest li" hx-swap="outerHTML">
+      <select name="day" aria-label="The day to put {{ c.title }} on">{% for (did, label) in c.days %}<option value="{{ did }}"{% if c.picks(did) %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button type="submit" class="quiet-button">{% call icons::icon("plus") %}{% endcall %}Put on</button>
+    </form>
+    {% endif %}
+    <div class="button-row">
+      {% if !c.kept %}<form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/keep" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/keep?from=desk" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">Keep for later</button></form>{% endif %}
+      <form method="post" action="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss" hx-post="/trips/{{ tid }}/ideas/{{ c.id }}/dismiss?from=desk" hx-target="closest li" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
+    </div>
+  </div>
+</li>
+{%- endmacro -%}
+
+{%- macro stub(prefix, id, s) -%}
+<li class="idea-stub" id="{{ prefix }}{{ id }}" data-smooth>
+  <p>{{ s.text }}</p>
+  {% if let Some(u) = s.undo %}<button type="button" class="quiet-button" hx-post="{{ u }}" hx-target="closest li" hx-swap="outerHTML">{% call icons::icon("undo") %}{% endcall %}Undo</button>{% endif %}
+</li>
+{%- endmacro -%}

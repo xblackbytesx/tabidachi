@@ -30,6 +30,11 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.9
+# Time zone boundaries (timezone-boundary-builder) are OpenStreetMap data:
+# ODbL for this one data crate, credited in Settings, About.
+exceptions = [
+  { crate = "tzf-dist", allow = ["ODbL-1.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

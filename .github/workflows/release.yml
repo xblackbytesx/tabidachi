@@ -1,4 +1,4 @@
-name: Build and publish release image
+name: Release
 
 on:
   push:
@@ -9,34 +9,20 @@ on:
   # builds (warming the cache), but nothing is pushed.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   IMAGE: ghcr.io/xblackbytesx/tabidachi
 
 jobs:
-  test:
+  version:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: tabidachi
-          POSTGRES_PASSWORD: tabidachi
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U tabidachi"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # Each integration test creates and drops its own database here.
-      TABIDACHI_TEST_DATABASE_URL: postgres://tabidachi:tabidachi@localhost:5432/postgres
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Tag must match the workspace version
+      - name: Tag must match the workspace version and the changelog
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           tag="${GITHUB_REF_NAME#v}"
@@ -44,54 +30,17 @@ jobs:
           crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "$tag" != "$crate" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml workspace version $crate"
-            echo "Bump [workspace.package] version to $tag (or retag) and push again."
             exit 1
           fi
-          echo "workspace version $crate matches tag $GITHUB_REF_NAME"
-
-      # The image's dependency-cache stage copies member manifests one by one;
-      # a crate missing there fails the image build (cargo loads the whole
-      # workspace), so catch it here in seconds instead.
-      - name: Dockerfile copies every workspace member
-        run: |
-          for d in crates/*/; do
-            grep -q "^COPY ${d}Cargo.toml " docker/Dockerfile \
-              || { echo "::error::docker/Dockerfile does not COPY ${d}Cargo.toml"; exit 1; }
-          done
-
-      # The version comes from rust-toolchain.toml (one source of truth),
-      # installed explicitly: newer rustup no longer auto-installs it.
-      - name: Install Rust
-        run: |
-          if ! command -v rustup >/dev/null; then
-            curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          if ! grep -q "^## $tag (" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $tag (date)' section"
+            exit 1
           fi
-          export PATH="$HOME/.cargo/bin:$PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
-          rustc --version
+          echo "workspace version and changelog match $GITHUB_REF_NAME"
 
-      - name: Lint
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets -- -D warnings
-
-      # Advisories, licenses and sources (deny.toml). Pinned release binary,
-      # checked against its published sha256 before it runs.
-      - name: cargo deny
-        run: |
-          v=0.20.2
-          f=cargo-deny-$v-x86_64-unknown-linux-musl.tar.gz
-          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$f"
-          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$f.sha256"
-          echo "$(cat "$f.sha256" | cut -d' ' -f1)  $f" | sha256sum -c -
-          tar -xzf "$f" --strip-components=1 -C "$HOME/.cargo/bin" "cargo-deny-$v-x86_64-unknown-linux-musl/cargo-deny"
-          cargo deny check
-
-      - name: Test
-        run: cargo test --workspace --release
-
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
 
   build-and-publish:
     needs: test
@@ -101,18 +50,19 @@ jobs:
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Only for the runtime stage's one `apt-get`; the Rust build itself
       # cross-compiles natively (see docker/Dockerfile).
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -120,7 +70,7 @@ jobs:
 
       - name: Compute image tags
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -129,9 +79,13 @@ jobs:
             type=semver,pattern={{major}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
             type=raw,value=ci-test,enable=${{ github.event_name == 'workflow_dispatch' }}
+          labels: |
+            org.opencontainers.image.title=tabidachi
+            org.opencontainers.image.description=A self-hosted trip planner that ends in a beautiful, easy to follow itinerary
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile
@@ -144,8 +98,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The GitHub release the "Latest release" badge and the app's README point at; the image
-  # itself is on ghcr.io.
+  # The GitHub release the "Latest release" badge points at, with the
+  # version's CHANGELOG section as its notes; the image is on ghcr.io.
   release:
     needs: build-and-publish
     if: startsWith(github.ref, 'refs/tags/')
@@ -153,12 +107,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          tag="${{ github.ref_name }}"
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          {
+            echo "Image: \`$IMAGE:$version\`"
+            echo
+            awk -v v="$version" '
+              $0 ~ "^## " v " \\(" { on = 1; next }
+              on && /^## / { exit }
+              on { print }
+            ' CHANGELOG.md
+          } > notes.md
           gh release view "$tag" > /dev/null 2>&1 \
-            || gh release create "$tag" --verify-tag --title "$tag" --generate-notes \
-              --notes "Image: \`ghcr.io/xblackbytesx/tabidachi:${tag#v}\`"
+            || gh release create "$tag" --verify-tag --title "$tag" --notes-file notes.md

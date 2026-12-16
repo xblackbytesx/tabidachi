@@ -1,0 +1,32 @@
+{%- import "_icons.html" as icons -%}
+{#- What waits for a decision, in and around the agent column (AGENTS.md,
+    "Calm trip view plan"): the rail's count, the phone's button and
+    "Waiting for you". Each keeps its id when empty, so every itinerary
+    answer can swap them out of band. -#}
+
+{%- macro count(n, oob) -%}
+<span id="desk-count" class="desk-count"{% if oob %} hx-swap-oob="outerHTML"{% endif %} aria-hidden="true">{% if n > 0 %}{{ n }}{% endif %}</span>
+{%- endmacro -%}
+
+{%- macro pill(trip, n, oob) -%}
+<a id="desk-pill" class="desk-pill" href="/trips/{{ trip }}?ask=trip" data-open-desk{% if oob %} hx-swap-oob="outerHTML"{% endif %}{% if n == 0 %} hidden{% endif %}>{% call icons::icon("sparkle") %}{% endcall %}{{ n }} proposed change{% if n != 1 %}s{% endif %}</a>
+{%- endmacro -%}
+
+{%- macro section(trip, w, oob) -%}
+<section id="desk-waiting" class="sheet-section desk-waiting"{% if oob %} hx-swap-oob="outerHTML"{% endif %}{% if w.is_empty() %} hidden{% endif %} aria-label="Waiting for you">
+  {% if !w.is_empty() %}<h3>Waiting for you</h3>{% endif %}
+  {% for p in w.iter() %}
+  <div class="waiting-proposal">
+    <p><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> proposes {% if p.open == 1 %}a change{% else %}{{ p.open }} changes{% endif %}: {{ p.summary }}.</p>
+    <p class="meta">{% if p.open == 1 %}It shows{% else %}They show{% endif %} dashed
+      {% if p.route == 0 %}in {% if p.open == 1 %}its day{% else %}their days{% endif %} (<a href="/trips/{{ trip }}?view=days" hx-get="/trips/{{ trip }}?view=days" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Days</a>){% else if p.route == p.open %}on <a href="/trips/{{ trip }}?view=route" hx-get="/trips/{{ trip }}?view=route" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Route</a>{% else %}in their days (<a href="/trips/{{ trip }}?view=days" hx-get="/trips/{{ trip }}?view=days" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Days</a>) and on <a href="/trips/{{ trip }}?view=route" hx-get="/trips/{{ trip }}?view=route" hx-select="#itinerary" hx-select-oob="#desk:outerHTML" hx-target="#itinerary" hx-swap="outerHTML" hx-push-url="true">Route</a>{% endif %}; accept them there one by one, or all here.</p>
+    {% if !p.refused.is_empty() %}<details class="proposal-refused"><summary class="meta">{{ p.refused.len() }} it proposed could not be used</summary><ul>{% for r in p.refused %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+    {% if !p.left_out.is_empty() %}<details class="proposal-refused"><summary class="meta">{{ p.left_out.len() }} wanted {% if p.left_out.len() == 1 %}idea{% else %}ideas{% endif %} left out</summary><ul>{% for r in p.left_out %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+    <div class="button-row">
+      <form method="post" action="/trips/{{ trip }}/proposals/{{ p.id }}/accept" hx-post="/trips/{{ trip }}/proposals/{{ p.id }}/accept" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="primary-button">{% call icons::icon("check") %}{% endcall %}Accept all</button></form>
+      <form method="post" action="/trips/{{ trip }}/proposals/{{ p.id }}/dismiss" hx-post="/trips/{{ trip }}/proposals/{{ p.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{%- endmacro -%}

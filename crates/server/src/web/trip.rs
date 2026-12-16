@@ -65,6 +65,40 @@ struct ItineraryPart {
     oob: bool,
 }
 
+/// What waits in the agent column (proposals), swapped out of band with
+/// every itinerary answer: the rail's count, the phone's button and the
+/// column's "Waiting for you" (AGENTS.md, "Calm trip view plan").
+#[derive(Template)]
+#[template(path = "_waiting_oob.html")]
+struct WaitingPart<'a> {
+    trip: Uuid,
+    w: &'a [super::desk::ProposalBar],
+}
+
+/// A decided idea alone (AGENTS.md, "Calm trip view plan"): its card where
+/// it was, or a one-line stub with Undo when it left that list.
+#[derive(Template)]
+#[template(path = "_decided.html")]
+struct DecidedPart {
+    t: TripView,
+    oob: bool,
+    idea: Uuid,
+    from: &'static str,
+    stub: Option<Stub>,
+    flash: String,
+}
+
+impl WaitingPart<'_> {
+    fn changes(&self) -> usize {
+        self.w.iter().map(|p| p.open).sum()
+    }
+}
+
+pub struct Stub {
+    pub text: String,
+    pub undo: Option<String>,
+}
+
 /// The trip's head (title, dates), swapped out of band when it changes.
 #[derive(Template)]
 #[template(path = "_head.html")]
@@ -193,11 +227,29 @@ pub struct LinkRow {
 }
 
 pub enum Sheet {
+    Head(HeadSheet),
     Item(ItemSheet),
     Stay(StaySheet),
     Cover(CoverSheet),
     Share(ShareSheet),
     Brief(BriefSheet),
+}
+
+/// The trip's title and first day, as a form.
+pub struct HeadSheet {
+    trip: Uuid,
+    version: i64,
+    title: String,
+    start_value: String,
+}
+
+fn head_sheet(l: &Loaded) -> HeadSheet {
+    HeadSheet {
+        trip: l.trip.id,
+        version: l.versions.get(&l.trip.id).copied().unwrap_or(0),
+        title: l.trip.title.clone(),
+        start_value: l.trip.start_date.map(|d| d.to_string()).unwrap_or_default(),
+    }
 }
 
 /// The brief (milestone 5) as a form.
@@ -460,7 +512,9 @@ async fn answer(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, a: Af
     let l = load(st, owner, id).await?;
     let mut t = view(&l, a.focus_day);
     t.tab = tab_of(headers, &l.trip);
+    let waiting = render(WaitingPart { trip: id, w: &t.proposals })?;
     let mut out = render(ItineraryPart { t, oob: false })?;
+    out.push_str(&waiting);
     if a.head {
         out.push_str(&render(HeadPart { t: view(&l, None), oob: true })?);
     }
@@ -469,15 +523,7 @@ async fn answer(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, a: Af
         out.push_str(&format!("<div id=\"sheet\" hx-swap-oob=\"innerHTML\">{inner}</div>"));
     }
     if let Some(msg) = a.notice {
-        let label = a.undo_label.unwrap_or_else(|| "Undo".into());
-        let undo = a
-            .undo
-            .map(|u| format!(" <button type=\"button\" class=\"quiet-button\" hx-post=\"{}\" hx-target=\"#itinerary\" hx-swap=\"outerHTML\">{}</button>", escape(&u), escape(&label)))
-            .unwrap_or_default();
-        out.push_str(&format!(
-            "<div id=\"flash\" hx-swap-oob=\"innerHTML\"><p class=\"notice notice-ok\" role=\"status\">{}{undo}</p></div>",
-            escape(&msg)
-        ));
+        out.push_str(&flash(&msg, a.undo.as_deref(), a.undo_label.as_deref()));
     }
     if let Some(o) = a.offer {
         let what = o.class.label().to_lowercase();
@@ -495,6 +541,64 @@ async fn answer(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, a: Af
         ));
     }
     Ok(Html(out).into_response())
+}
+
+/// A notice for #flash, out of band; `undo` adds a button posting there
+/// (`label` when it is not an Undo) that answers with the itinerary.
+fn flash(msg: &str, undo: Option<&str>, label: Option<&str>) -> String {
+    let undo = undo
+        .map(|u| {
+            format!(
+                " <button type=\"button\" class=\"quiet-button\" hx-post=\"{}\" hx-target=\"#itinerary\" hx-swap=\"outerHTML\">{}</button>",
+                escape(u),
+                escape(label.unwrap_or("Undo"))
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "<div id=\"flash\" hx-swap-oob=\"innerHTML\"><p class=\"notice notice-ok\" role=\"status\">{}{undo}</p></div>",
+        escape(msg)
+    )
+}
+
+/// The answer to a decision on one idea, made where `from` says: the card
+/// again, or `stub` when it left that list; for the column, the itinerary
+/// out of band too (a plan put on a day, the stop's count). `offer` is a
+/// next step for #flash.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn decided(
+    st: &AppState,
+    headers: &HeaderMap,
+    owner: Uuid,
+    id: Uuid,
+    idea: Uuid,
+    from: &'static str,
+    stub: Stub,
+    offer: Option<(String, String)>,
+) -> Page {
+    let l = load(st, owner, id).await?;
+    let mut t = view(&l, None);
+    t.tab = tab_of(headers, &l.trip);
+    let present = match from {
+        "desk" => t.stops.iter().any(|s| s.ideas.iter().any(|c| c.id == idea)),
+        "wish" => t.wishlist.groups.iter().any(|g| g.cards.iter().any(|c| c.id == idea)),
+        _ => t.wishlist.maybe.iter().any(|c| c.id == idea),
+    };
+    let flash =
+        offer.map(|(url, label)| flash("Wanted: a draft will use it.", Some(&url), Some(&label))).unwrap_or_default();
+    html(DecidedPart { t, oob: true, idea, from, stub: (!present).then_some(stub), flash })
+}
+
+/// A stop's ideas as the agent column shows them.
+pub(super) async fn stop_ideas(
+    st: &AppState,
+    owner: Uuid,
+    id: Uuid,
+    stop: Uuid,
+) -> Result<Vec<super::desk::IdeaCard>, Error> {
+    let l = load(st, owner, id).await?;
+    let t = view(&l, None);
+    Ok(t.stops.into_iter().find(|s| s.id == stop).map(|s| s.ideas).unwrap_or_default())
 }
 
 /// The answer to an idea or proposal decision: the itinerary and a notice.
@@ -571,6 +675,8 @@ pub struct PageQuery {
     stay: Option<Uuid>,
     cover: Option<Uuid>,
     share: Option<u8>,
+    /// The title and dates sheet.
+    head: Option<u8>,
     /// The agent panel: `ask` is the focus kind, `on` its id.
     ask: Option<String>,
     on: Option<Uuid>,
@@ -612,6 +718,7 @@ pub async fn page(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid
         (None, None, Some(s)) => cover_sheet(&st, &l, s, None, 0).map(Sheet::Cover),
         _ if q.share.is_some() => Some(Sheet::Share(share_sheet(&st, owner, id, None, &user.account.tz).await?)),
         _ if q.brief.is_some() => Some(Sheet::Brief(brief_sheet(&l))),
+        _ if q.head.is_some() => Some(Sheet::Head(head_sheet(&l))),
         _ => None,
     };
     let mut t = view(&l, None);
@@ -786,7 +893,16 @@ pub async fn save_head(
         end_place: None,
     };
     apply(&st, user.account.id, id, with_version(Batch::op(op), id, &f.v)).await?;
-    answer(&st, &headers, user.account.id, id, After { head: true, ..After::default() }).await
+    answer(&st, &headers, user.account.id, id, After { head: true, sheet: Some(None), ..After::default() }).await
+}
+
+/// Title and dates in the editor sheet (AGENTS.md, "Calm trip view plan").
+pub async fn head_page(State(st): State<AppState>, user: WebUser, headers: HeaderMap, Path(id): Path<Uuid>) -> Page {
+    if !is_htmx(&headers) {
+        return Ok(Redirect::to(&format!("/trips/{id}?head=1")).into_response());
+    }
+    let l = load_plain(&st, user.account.id, id).await?;
+    html(SheetPart { sheet: Some(Sheet::Head(head_sheet(&l))) })
 }
 
 // ---------------------------------------------------------------- the brief

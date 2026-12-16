@@ -36,6 +36,13 @@ backups/
 *.tabidachi.json
 tabidachi-export-*.json
 
+# --- Demo (make screenshots): generated state ---
+/demo/out/
+
+# --- Python caches (demo/) ---
+__pycache__/
+*.pyc
+
 # --- OS noise / logs ---
 .DS_Store
 Thumbs.db

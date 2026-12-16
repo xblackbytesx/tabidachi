@@ -470,14 +470,21 @@ async fn an_agent_proposes_and_the_traveler_decides() {
     );
     assert!(!first.contains(&trip), "no ids in prompts");
 
-    // The board: two ideas, one at the place places_near found.
+    // Two ideas, one at the place places_near found. They wait in the agent
+    // column, not in the trip: the stop shows how many (AGENTS.md, "Calm
+    // trip view plan"); the whole trip's panel lists the stop.
     let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    assert!(page.body.contains("class=\"ideas-chip\"") && page.body.contains("2 ideas</a>"), "{}", page.body);
+    assert!(page.body.contains("Ideas waiting") && !page.body.contains("Kinkaku-ji"), "{}", page.body);
+    let column = get_htmx(&app, &format!("/trips/{trip}/ask?focus=stop&on={stop}"), &s).await;
     assert!(
-        page.body.contains("Ideas for Kyoto")
-            && page.body.contains("Kinkaku-ji")
-            && page.body.contains("Fushimi sake tasting")
+        column.body.contains("Ideas for Kyoto")
+            && column.body.contains("Kinkaku-ji")
+            && column.body.contains("Fushimi sake tasting"),
+        "{}",
+        column.body
     );
-    assert!(page.body.contains("From Stand-in"));
+    assert!(column.body.contains("From Stand-in"));
     let place: Option<String> =
         sqlx::query_scalar("SELECT p.name FROM ideas d JOIN places p ON p.id = d.place WHERE d.title = 'Kinkaku-ji'")
             .fetch_one(&db.pool)
@@ -524,17 +531,53 @@ async fn an_agent_proposes_and_the_traveler_decides() {
             .unwrap();
     assert_eq!((dur, start.as_deref()), (Some(90), Some("19:30:00")));
 
-    // Put an idea on a day; dismiss the other, then Undo.
+    // Put an idea on a day; dismiss the other, then Undo. Without `from`
+    // (no script, an old page) the answer is the itinerary.
     let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
-    let idea_ids = ids(&page.body, "data-idea=\"");
+    let column = get_htmx(&app, &format!("/trips/{trip}/ask?focus=stop&on={stop}"), &s).await;
+    let idea_ids = ids(&column.body, "data-idea=\"");
     assert_eq!(idea_ids.len(), 2);
     let day = ids(&page.body, "data-day=\"")[1].clone();
     let a = post(&app, &format!("/trips/{trip}/ideas/{}/place", idea_ids[0]), &[("day", &day)], Some(&s), true).await;
-    assert!(a.body.contains("Put Kinkaku-ji on day 2"), "{}", a.body);
+    assert!(a.body.contains("Put Kinkaku-ji on day 2") && a.body.contains("1 idea</a>"), "{}", a.body);
     let a = post(&app, &format!("/trips/{trip}/ideas/{}/dismiss", idea_ids[1]), &[], Some(&s), true).await;
     assert!(a.body.contains("Dismissed.") && a.body.contains("/restore") && !a.body.contains("Fushimi sake tasting"));
     let a = post(&app, &format!("/trips/{trip}/ideas/{}/restore", idea_ids[1]), &[], Some(&s), true).await;
-    assert!(a.body.contains("Fushimi sake tasting"));
+    assert!(a.body.contains("1 idea</a>"), "{}", a.body);
+    // From the column, a decision answers with that card alone: Dismiss
+    // folds it to a stub with Undo, the itinerary comes out of band with the
+    // stop's count; Undo brings the card back where it was.
+    let fushimi = &idea_ids[1];
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{fushimi}/dismiss?from=desk"), &[], &s, "days").await;
+    assert!(
+        a.body.starts_with(&format!("<li class=\"idea-stub\" id=\"desk-idea-{fushimi}\""))
+            && a.body.contains("Dismissed: Fushimi sake tasting")
+            && a.body.contains(&format!("/ideas/{fushimi}/restore?from=desk")),
+        "{}",
+        a.body
+    );
+    assert!(a.body.contains("id=\"itinerary\"") && a.body.contains("hx-swap-oob") && !a.body.contains("ideas-chip"));
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{fushimi}/restore?from=desk"), &[], &s, "days").await;
+    assert!(
+        a.body.starts_with(&format!("<li class=\"desk-idea\" id=\"desk-idea-{fushimi}\""))
+            && a.body.contains("Fushimi sake tasting")
+            && a.body.contains("1 idea</a>"),
+        "{}",
+        a.body
+    );
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{fushimi}/keep?from=desk"), &[], &s, "days").await;
+    assert!(a.body.starts_with("<li class=\"desk-idea idea-kept\"") && a.body.contains("kept</span>"), "{}", a.body);
+    let a =
+        post_on(&app, &format!("/trips/{trip}/ideas/{fushimi}/place?from=desk"), &[("day", &day)], &s, "days").await;
+    assert!(
+        a.body.contains("On day 2: Fushimi sake tasting.")
+            && !a.body.contains("ideas-chip")
+            && !a.body.contains("Undo"),
+        "{}",
+        a.body
+    );
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{fushimi}/keep?from=desk"), &[], &s, "days").await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND, "a placed idea is decided");
 
     // One question, answered, and the run goes on.
     let a = post(&app, &format!("/trips/{trip}/ask"), &[("focus", "trip"), ("words", "ASK me first")], Some(&s), true)
@@ -616,11 +659,12 @@ async fn an_agent_proposes_and_the_traveler_decides() {
     let input = hermes.inputs.lock().unwrap()[0].clone();
     assert!(input.contains("```tabidachi") && input.contains("[booking ref 1]") && !input.contains("4021-338-1170"));
     assert!(hermes.approvals.lock().unwrap()[0].contains("\"deny\""));
-    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
+    let page = get_htmx(&app, &format!("/trips/{trip}/ask?focus=stop&on={stop}"), &s).await;
     assert!(
         page.body.contains("Philosopher&#39;s Path") || page.body.contains("Philosopher's Path"),
         "the Hermes idea"
     );
+    let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
     assert!(page.body.contains("Name this day</span>: Temples"), "the Hermes change as a ghost");
     let panel = get(&app, &format!("/trips/{trip}?ask=stop&on={stop}&run={h}"), Some(&s)).await;
     assert!(panel.body.contains("Hermes used web_search") && panel.body.contains("Declined a command"));
@@ -655,7 +699,10 @@ async fn an_agent_proposes_and_the_traveler_decides() {
     let pv = get(&app, &format!("/trips/{trip}/preview"), Some(&s)).await;
     assert_eq!(pv.status, StatusCode::OK);
     assert!(pv.body.contains("Back to the trip") && pv.body.contains("Kyoto"), "{}", pv.body);
-    for hidden in ["view-tabs", "quick-add", "Philosopher", "Fushimi sake tasting", "id=\"desk\"", "class=\"proposal\""]
+    // (Fushimi sake tasting is a plan on day 2 by now: it shows.)
+    assert!(pv.body.contains("Fushimi sake tasting"));
+    for hidden in
+        ["view-tabs", "quick-add", "Philosopher", "ideas-chip", "id=\"desk\"", "desk-pill", "class=\"proposal\""]
     {
         assert!(!pv.body.contains(hidden), "the preview shows {hidden}");
     }
@@ -698,8 +745,11 @@ async fn notes_offer_private_and_v1_options_become_ideas() {
     let page = get(&app, &format!("/trips/{trip}"), Some(&s)).await;
     assert!(page.body.contains("Turn v1 options into ideas") && page.body.contains("a day option"), "{}", page.body);
     let a = post(&app, &format!("/trips/{trip}/v1-options"), &[("turn", "1")], Some(&s), true).await;
-    assert!(a.body.contains("One option is on its stop") && a.body.contains("Nara day trip"), "{}", a.body);
-    assert!(a.body.contains("Deer park and Todai-ji.") && a.body.contains("From your v1 options"));
+    assert!(a.body.contains("One option is with its stop") && a.body.contains("1 idea</a>"), "{}", a.body);
+    let stop = ids(&a.body, "ask?focus=stop&amp;on=")[0].clone();
+    let column = get_htmx(&app, &format!("/trips/{trip}/ask?focus=stop&on={stop}"), &s).await;
+    assert!(column.body.contains("Nara day trip"), "{}", column.body);
+    assert!(column.body.contains("Deer park and Todai-ji.") && column.body.contains("From your v1 options"));
     assert!(!a.body.contains("Turn v1 options into ideas"), "offered once");
     let kind: String = sqlx::query_scalar("SELECT kind FROM ideas").fetch_one(&db.pool).await.unwrap();
     assert_eq!(kind, "day_trip");
@@ -836,9 +886,16 @@ async fn a_route_from_a_brief() {
     assert!(page.body.contains("route-ghost") && page.body.contains("Add Tokyo, 4 nights at the end"), "{}", page.body);
     assert!(page.body.contains("Tokyo: 4 to 5 nights") && page.body.contains("s1 is not a stop"));
     assert!(page.body.contains("Accept &ldquo;Add Tokyo, 4 nights at the end&rdquo; first"), "{}", page.body);
-    // On Days, the bar points to Route.
+    // On Days, the column's "Waiting for you" points to Route; the trip
+    // itself has no bar, and the folded rail and the phone's button count.
     let days = get(&app, &format!("/trips/{trip}?view=days"), Some(&s)).await;
-    assert!(days.body.contains("They change the route") && days.body.contains("see Route"), "{}", days.body);
+    assert!(
+        days.body.contains("Waiting for you") && days.body.contains("They show dashed\n      on <a"),
+        "{}",
+        days.body
+    );
+    assert!(!days.body.contains("class=\"proposal\""), "no bar in the trip");
+    assert!(days.body.contains("aria-hidden=\"true\">3</span>") && days.body.contains("3 proposed changes</a>"));
 
     // A change that uses a new stop waits for it; Accept all takes them in order.
     let pid = ids(&page.body, "/proposals/")[0].clone();
@@ -847,6 +904,17 @@ async fn a_route_from_a_brief() {
     let a = post_on(&app, &format!("/trips/{trip}/proposals/{pid}/accept"), &[], &s, "route").await;
     assert!(a.body.contains("Accepted 3 changes"), "{}", a.body);
     assert!(a.body.contains("data-tab=\"route\""), "the answer stays on Route");
+    // What waits, out of band with every itinerary answer: nothing now.
+    assert!(
+        a.body.contains(
+            "<span id=\"desk-count\" class=\"desk-count\" hx-swap-oob=\"outerHTML\" aria-hidden=\"true\"></span>"
+        ) && a.body.contains("data-open-desk hx-swap-oob=\"outerHTML\" hidden>")
+            && a.body.contains(
+                "<section id=\"desk-waiting\" class=\"sheet-section desk-waiting\" hx-swap-oob=\"outerHTML\" hidden"
+            ),
+        "{}",
+        a.body
+    );
     let stops: Vec<(String, i16)> =
         sqlx::query_as("SELECT name, nights FROM stops WHERE trip = $1 AND deleted_at IS NULL ORDER BY sort")
             .bind(Uuid::parse_str(&trip).unwrap())
@@ -1062,15 +1130,61 @@ async fn a_draft_from_bounds_and_a_wishlist() {
     assert!(a.body.contains("Put the other 1 in \u{201c}Vancouver outdoors\u{201d} on Maybe"), "{}", a.body);
     let a = post_on(&app, &format!("/trips/{trip}/ideas/{stanley}/others-maybe"), &[], &s, "wishlist").await;
     assert!(
-        a.body.contains("1 from \u{201c}Vancouver outdoors\u{201d} on the Maybe shelf") && a.body.contains("Maybe (1)"),
+        a.body.contains("1 from \u{201c}Vancouver outdoors\u{201d} on the Maybe shelf")
+            && a.body.contains("maybe-count\">1</span>)"),
         "{}",
         a.body
     );
     let a = post_on(&app, &format!("/trips/{trip}/ideas/{stanley}/others-back"), &[], &s, "wishlist").await;
-    assert!(a.body.contains("Back on the list") && !a.body.contains("Maybe (1)"), "{}", a.body);
-    let a =
-        post_on(&app, &format!("/trips/{trip}/ideas/{}/maybe", id_of("Capilano bridge")), &[], &s, "wishlist").await;
-    assert!(a.body.contains("On the Maybe shelf") && a.body.contains("Maybe (1)"), "{}", a.body);
+    assert!(a.body.contains("Back on the list") && !a.body.contains("maybe-count"), "{}", a.body);
+    // From a Wishlist card, Maybe folds it to a stub with Undo; the totals
+    // and the map come out of band; Undo brings the card back.
+    let capilano = id_of("Capilano bridge");
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/maybe?from=wish"), &[], &s, "wishlist").await;
+    assert!(
+        a.body.starts_with(&format!("<li class=\"idea-stub\" id=\"idea-{capilano}\""))
+            && a.body.contains("On the Maybe shelf: Capilano bridge")
+            && a.body.contains(&format!("/ideas/{capilano}/restore?from=wish"))
+            && a.body.contains("id=\"wish-totals\" hx-swap-oob")
+            && a.body.contains("<div id=\"wish-map\" hx-swap-oob"),
+        "{}",
+        a.body
+    );
+    assert!(!a.body.contains("id=\"itinerary\""), "the list stays as it is");
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/restore?from=wish"), &[], &s, "wishlist").await;
+    assert!(a.body.starts_with(&format!("<li class=\"idea\" id=\"idea-{capilano}\"")), "{}", a.body);
+    // Want keeps the card in place, marked (its group has no one else
+    // undecided, so no offer).
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/keep?from=wish"), &[], &s, "wishlist").await;
+    assert!(
+        a.body.starts_with("<li class=\"idea idea-kept\"")
+            && a.body.contains("Wanted</span>")
+            && !a.body.contains("others-maybe"),
+        "{}",
+        a.body
+    );
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/restore?from=wish"), &[], &s, "wishlist").await;
+    assert!(a.body.contains("Want</button>") && !a.body.contains("Wanted</span>"), "{}", a.body);
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/maybe"), &[], &s, "wishlist").await;
+    assert!(a.body.contains("On the Maybe shelf") && a.body.contains("maybe-count\">1</span>)"), "{}", a.body);
+    // On the shelf: Not for us folds to a stub whose Undo puts it back on
+    // the shelf.
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/dismiss?from=shelf"), &[], &s, "wishlist").await;
+    assert!(
+        a.body.contains("Not for us: Capilano bridge")
+            && a.body.contains(&format!("/ideas/{capilano}/maybe?from=shelf"))
+            && a.body.contains("<span id=\"maybe-count\" hx-swap-oob=\"outerHTML\">0</span>"),
+        "{}",
+        a.body
+    );
+    let a = post_on(&app, &format!("/trips/{trip}/ideas/{capilano}/maybe?from=shelf"), &[], &s, "wishlist").await;
+    assert!(
+        a.body.starts_with(&format!("<li id=\"idea-{capilano}\""))
+            && a.body.contains("Back to the list")
+            && a.body.contains("maybe-count\" hx-swap-oob=\"outerHTML\">1</span>"),
+        "{}",
+        a.body
+    );
     // Who is going, from the panel; the rest of the brief stays.
     let a = post_on(
         &app,
@@ -1146,7 +1260,7 @@ async fn a_draft_from_bounds_and_a_wishlist() {
     assert!(wish.body.contains("on the route"), "the fixed day is kept: {}", wish.body);
     assert!(wish.body.contains("Lake Louise") && !wish.body.contains("Granville Island"), "{}", wish.body);
     assert!(wish.body.contains("1 wanted</strong> · 1 on the days"), "{}", wish.body);
-    assert!(wish.body.contains("Maybe (1)") && wish.body.contains("Capilano bridge"), "{}", wish.body);
+    assert!(wish.body.contains("maybe-count\">1</span>)") && wish.body.contains("Capilano bridge"), "{}", wish.body);
 
     // Second chances: with Vancouver and the bridge on the map, Vancouver's
     // light days offer the Maybe idea; Banff's (no place) does not.

@@ -1,6 +1,21 @@
 # Changelog
 
-## 2.2.0 (unreleased)
+## 0.1.0 (2026-12-16)
+
+The first public release: a rewrite of Tabidachi 1.x in Rust and HTMX,
+with its own database and its own version numbers. Moving from 1.x is an
+export and import per trip, see
+[docs/moving-from-v1.md](docs/moving-from-v1.md). From 0.1.0 on, the
+image's `latest` tag is the rewrite: pin 1.x deployments first.
+
+### Deploying
+
+- `deploy/.env.example` holds every deploy setting; the root
+  `.env.example` is only for the local `make up`.
+- The example compose builds `DATABASE_URL` from `POSTGRES_USER`,
+  `POSTGRES_PASSWORD` and `POSTGRES_DB`, gives Postgres only those, runs
+  the app as `PUID:PGID` (1000 by default), and adds no Traefik
+  middlewares: add your own with a label.
 
 ### Bounds, wishlist, draft
 
@@ -25,6 +40,20 @@
   full day, instead of day 1.
 - Idea photos are searched with the area ("Butchart Gardens, British
   Columbia"), so namesakes elsewhere are found less often.
+
+### Calm trip view
+
+- A stop's ideas wait in the agent column instead of filling the trip: the
+  stop shows "3 ideas", which opens them there as compact cards. Put one
+  on a day, or drag it there.
+- An agent's proposed changes wait in the column too, under "Waiting for
+  you"; the dashed changes still show in their days and on Route. The
+  folded rail and, on narrower screens, a small floating button say how
+  many are waiting.
+- Deciding on an idea changes only that card: it folds to one line with
+  Undo instead of the whole page moving.
+- More opens as a menu over the page, and Title and dates in the side
+  sheet, so the trip's head no longer grows.
 
 ### Trip layout, Preview
 
@@ -84,8 +113,6 @@
   to a second ask) showed two identical proposal bars; the second is no
   longer saved, and the agent is told it is already proposed.
 
-## 2.1.0 (unreleased)
-
 ### Planning from nothing
 
 - Start a trip with only a rough idea ("Japan, about 9 nights, April"):
@@ -126,13 +153,6 @@
 - Fixed: the trips page failed to load (error 500) once you had a trip
   with no stops yet, such as one started from a brief.
 
-## 2.0.0 (unreleased)
-
-Tabidachi 2: a rewrite in Rust and HTMX with its own database. Moving
-from 1 is an export and import per trip, see
-[docs/moving-from-v1.md](docs/moving-from-v1.md). From this release on,
-the image's `latest` tag is Tabidachi 2: pin v1 deployments first.
-
 ### Trips by hand
 
 - Stops in route order with nights, days and plans (activities, meals,
@@ -152,7 +172,7 @@ the image's `latest` tag is Tabidachi 2: pin v1 deployments first.
 - Import a Tabidachi 1 export with a preview and a report; nothing is
   dropped silently, and likely private values in notes are offered to
   move into private fields.
-- Download a trip as Tabidachi 2's own file and import it again, as a
+- Download a trip as Tabidachi's own file and import it again, as a
   copy or in place.
 - Share links for people without an account, choosing which private
   classes they show (none by default), with an expiry and Revoke.

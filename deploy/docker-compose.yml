@@ -1,5 +1,5 @@
-# PRODUCTION EXAMPLE: the released image from the registry, behind Traefik.
-# Copy this file and .env.example into your stack; see deploy/README.md.
+# PRODUCTION EXAMPLE: the released image behind Traefik, with Postgres 17.
+# Copy this file and .env.example (as .env) into your stack; see README.md.
 name: tabidachi
 
 networks:
@@ -15,39 +15,48 @@ volumes:
     driver_opts:
       type: none
       o: bind
-      device: ${DOCKER_ROOT}/tabidachi/database/
+      device: ${DOCKER_ROOT:?set DOCKER_ROOT in .env}/tabidachi/database/
   tabidachi-data:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: ${DOCKER_ROOT}/tabidachi/data/
+      device: ${DOCKER_ROOT:?set DOCKER_ROOT in .env}/tabidachi/data/
 
 services:
   tabidachi-app:
     container_name: tabidachi-app
     image: ghcr.io/xblackbytesx/tabidachi:${TABIDACHI_VERSION:-latest}
+    user: ${PUID:-1000}:${PGID:-1000}
+    read_only: true
     security_opt:
       - no-new-privileges:true
-    read_only: true
-    env_file:
-      - ./.env
     cap_drop:
       - ALL
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-tabidachi}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@tabidachi-db:5432/${POSTGRES_DB:-tabidachi}
     volumes:
-      - tabidachi-data:/data
+      # nocopy: Docker would otherwise give an empty volume the image's
+      # /data owner (1000), overriding PUID:PGID.
+      - type: volume
+        source: tabidachi-data
+        target: /data
+        volume:
+          nocopy: true
       - /etc/localtime:/etc/localtime:ro
     networks:
       - internal
       - proxy
     labels:
       - traefik.enable=true
+      - traefik.docker.network=proxy
       - traefik.http.routers.tabidachi-app-secure.entrypoints=websecure
-      - traefik.http.routers.tabidachi-app-secure.rule=Host(`${SUBDOMAIN:+${SUBDOMAIN}.}${DOMAIN}`)
+      - traefik.http.routers.tabidachi-app-secure.rule=Host(`${SUBDOMAIN:+${SUBDOMAIN}.}${DOMAIN:?set DOMAIN in .env}`)
       - traefik.http.routers.tabidachi-app-secure.tls=true
-      - traefik.http.routers.tabidachi-app-secure.tls.certresolver=${CERT_RESOLVER}
+      - traefik.http.routers.tabidachi-app-secure.tls.certresolver=${CERT_RESOLVER:?set CERT_RESOLVER in .env}
       - traefik.http.routers.tabidachi-app-secure.service=tabidachi-app
-      - traefik.http.routers.tabidachi-app-secure.middlewares=https-redirect@file,non-www@file,secure-headers@file
       - traefik.http.services.tabidachi-app.loadbalancer.server.port=8080
     depends_on:
       tabidachi-db:
@@ -57,7 +66,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
     restart: unless-stopped
 
   tabidachi-db:
@@ -65,8 +74,6 @@ services:
     image: docker.io/library/postgres:17-alpine
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ./.env
     cap_drop:
       - ALL
     cap_add:
@@ -75,6 +82,10 @@ services:
       - FOWNER
       - SETGID
       - SETUID
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tabidachi}
+      POSTGRES_USER: ${POSTGRES_USER:-tabidachi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - tabidachi-database:/var/lib/postgresql/data
       - /etc/localtime:/etc/localtime:ro
@@ -85,4 +96,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # A clean shutdown checkpoints; the default 10 s can cut it short.
+    stop_grace_period: 1m
     restart: unless-stopped

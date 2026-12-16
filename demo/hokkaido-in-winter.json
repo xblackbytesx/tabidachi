@@ -1,0 +1,43 @@
+{
+  "format": "tabidachi-trip",
+  "version": 2,
+  "id": "30ca154c-9aef-5e7b-ba9c-3e778ad95e26",
+  "title": "Hokkaido in winter",
+  "start_date": "2028-02-03",
+  "brief": {
+    "where": "Hokkaido",
+    "nights": 8,
+    "nights_max": 10,
+    "when": "",
+    "adults": 2,
+    "children": [
+      9,
+      12
+    ],
+    "must_see": [
+      "Sapporo Snow Festival",
+      "An onsen in the snow"
+    ],
+    "nice_to_see": [
+      "Otaru canal at night",
+      "Drift ice off Abashiri"
+    ],
+    "avoid": [
+      "Driving on snow"
+    ],
+    "notes": "The kids want to ski at least once.",
+    "ends": "2028-02-12",
+    "fixed": [
+      {
+        "date": "2028-02-05",
+        "nights": 2,
+        "place_name": "Sapporo",
+        "what": "Snow Festival"
+      }
+    ]
+  },
+  "places": [],
+  "phrasebooks": [],
+  "private_included": false,
+  "private": []
+}

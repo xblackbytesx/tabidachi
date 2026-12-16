@@ -5,3 +5,6 @@ target
 .env.*
 data
 deploy
+docs
+demo
+*.md

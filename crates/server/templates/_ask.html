@@ -30,6 +30,26 @@
     </div>
   </div>
   {% endif %}
+  {% call waiting::section(s.trip, s.waiting, false) %}{% endcall %}
+  {% if !s.ideas.is_empty() %}
+  <section class="sheet-section desk-ideas" aria-labelledby="desk-ideas-title">
+    <h3 id="desk-ideas-title">Ideas for {{ s.about }} <span class="meta">{{ s.ideas.len() }}</span></h3>
+    <p class="hint">Put one on a day; with a mouse you can drag it onto the day too.</p>
+    <ul class="desk-idea-list">
+      {% for c in s.ideas %}{% call ideas::desk_card(s.trip, c) %}{% endcall %}{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if !s.idea_stops.is_empty() %}
+  <section class="sheet-section" aria-labelledby="idea-stops-title">
+    <h3 id="idea-stops-title">Ideas waiting</h3>
+    <ul class="rows">
+      {% for i in s.idea_stops %}
+      <li class="row"><div class="row-main"><a class="row-title" href="/trips/{{ s.trip }}?ask=stop&amp;on={{ i.id }}" hx-get="/trips/{{ s.trip }}/ask?focus=stop&amp;on={{ i.id }}" hx-target="#desk" hx-swap="outerHTML" hx-push-url="false">{{ i.name }}</a><span class="meta">{{ i.count }} idea{% if i.count != 1 %}s{% endif %}</span></div></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
   {% if let Some(a) = s.agent %}
   <form class="stacked-form sheet-section ask-form" method="post" action="/trips/{{ s.trip }}/ask" hx-post="/trips/{{ s.trip }}/ask" hx-target="#desk" hx-swap="outerHTML">
     <input type="hidden" name="focus" value="{{ s.focus }}">
