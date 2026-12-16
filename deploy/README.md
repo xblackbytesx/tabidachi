@@ -47,7 +47,7 @@ filesystem and refuses to start when `/data` is not writable.
 Generate the secret once and keep a copy with your backups:
 
 ```sh
-head -c 32 /dev/urandom | base64
+openssl rand -base64 32
 ```
 
 Losing or changing it makes every sealed value unreadable.

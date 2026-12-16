@@ -77,12 +77,23 @@ fn is_on(v: Option<&str>) -> bool {
 
 /// Declared, never generated on the fly: a key made at startup and lost with
 /// the container would silently orphan every sealed value.
+/// 32 bytes, base64 only: one way to write it. A rejected key that is all
+/// hex digits (`openssl rand -hex 32` reads as 48 bytes of base64) gets its
+/// own message, so the slip is plain.
 pub fn secret_key(v: Option<&str>) -> Result<[u8; 32]> {
-    let Some(v) = v else { bail!("TABIDACHI_SECRET_KEY is required: 32 random bytes, base64 (`make secret`)") };
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(v)
-        .context("TABIDACHI_SECRET_KEY must be base64 (`make secret`)")?;
-    bytes.try_into().map_err(|b: Vec<u8>| anyhow::anyhow!("TABIDACHI_SECRET_KEY must be 32 bytes, got {}", b.len()))
+    const HOW: &str = "32 random bytes as base64 (`openssl rand -base64 32`)";
+    let Some(v) = v else { bail!("TABIDACHI_SECRET_KEY is required: {HOW}") };
+    let decoded = base64::engine::general_purpose::STANDARD.decode(v);
+    if let Ok(Ok(key)) = decoded.as_deref().map(<[u8; 32]>::try_from) {
+        return Ok(key);
+    }
+    if v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("TABIDACHI_SECRET_KEY looks like hex (`openssl rand -hex 32`); it must be {HOW}");
+    }
+    match decoded {
+        Ok(b) => bail!("TABIDACHI_SECRET_KEY must be {HOW}; this one is {} bytes", b.len()),
+        Err(_) => bail!("TABIDACHI_SECRET_KEY must be {HOW}"),
+    }
 }
 
 /// Unset: the public instance. Empty: off. Otherwise an http(s) URL.
@@ -135,14 +146,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn secret_key_must_be_32_base64_bytes() {
+    fn secret_key_is_32_bytes_of_base64() {
         assert!(secret_key(None).is_err());
         assert!(secret_key(Some("not base64!")).is_err());
-        assert!(secret_key(Some("c2hvcnQ=")).is_err());
+        assert!(secret_key(Some("c2hvcnQ=")).unwrap_err().to_string().contains("this one is 5 bytes"));
         assert_eq!(
             secret_key(Some("ZGV2LW9ubHktZGV2LW9ubHktZGV2LW9ubHktZGV2LW8=")).unwrap(),
             *b"dev-only-dev-only-dev-only-dev-o"
         );
+        // `openssl rand -hex 32` is refused, with a message that says so.
+        let hex = "6465762d6f6e6c792d6465762d6f6e6c792d6465762d6f6e6c792d6465762d6f";
+        assert!(secret_key(Some(hex)).unwrap_err().to_string().contains("looks like hex"));
+        assert!(secret_key(Some(&hex.to_uppercase())).unwrap_err().to_string().contains("looks like hex"));
     }
 
     #[test]

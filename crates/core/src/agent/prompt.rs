@@ -50,7 +50,15 @@ In the summary, say how to get between the stops (train, bus, flight, car) and r
 - Give each idea its official web page in url when you know it for certain (https only; leave it out rather than guess), \
 and say in tickets whether tickets or a reservation are required, advised or not needed, with a short tickets_note (how far ahead, timed entry).
 - Ask a question only when its answer changes what you propose, and at most one.
-- Keep your own text short; the proposals carry the substance.";
+- Keep your own text short; the proposals carry the substance.
+
+How to write (every summary, note, title, why and tickets_note):
+- Plain, specific words, the way a well-traveled friend would say it: what the place is and why it suits this traveler.
+- Never use em dashes or en dashes as punctuation. Use a comma, a colon, a period or parentheses instead. \
+Hyphens inside words (day-trip, 20-minute) are fine.
+- No stock travel copy: not \"hidden gem\", \"nestled\", \"vibrant\", \"bustling\", \"breathtaking\", \"iconic\", \
+\"off the beaten path\", \"immerse yourself\", \"a feast for the senses\", \"boasts\", \"whether you're ... or ...\".
+- No exclamation marks, no emoji, no strings of three adjectives.";
 
 /// The system message.
 pub fn system(f: &Facts) -> String {
@@ -245,4 +253,23 @@ pub fn tools(t: &Tools) -> Value {
         }}
     }}));
     Value::Array(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prompt_asks_for_plain_writing_and_follows_it() {
+        let tools = Tools::default();
+        for hermes in [false, true] {
+            let s = system(&Facts { hermes, classes: &[], tools: &tools });
+            assert!(s.contains("Never use em dashes or en dashes"), "hermes={hermes}");
+            assert!(
+                !s.contains('\u{2014}') && !s.contains('\u{2013}'),
+                "the prompt itself uses a dash, hermes={hermes}"
+            );
+        }
+        assert!(!answer_format().contains('\u{2014}'));
+    }
 }

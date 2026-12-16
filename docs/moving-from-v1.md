@@ -17,7 +17,7 @@ satisfied.
   the new Tabidachi stops at its first migration (`relation "users" already
   exists`), changes nothing and does not start. The compose file in
   `deploy/` brings its own Postgres.
-- **Generate `TABIDACHI_SECRET_KEY`** (`head -c 32 /dev/urandom | base64`)
+- **Generate `TABIDACHI_SECRET_KEY`** (`openssl rand -base64 32`)
   and keep it with your backups. v1 had no equivalent; it encrypts every
   private value, agent key and import file.
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1 (2026-12-16)
+
+### Changed
+
+- Agents are asked to write plainly: no em or en dashes as punctuation, no
+  stock travel phrases ("hidden gem", "nestled", "vibrant" and the like),
+  no exclamation marks or emoji.
+
+### Fixed
+
+- A `TABIDACHI_SECRET_KEY` made with `openssl rand -hex 32` failed with
+  "must be 32 bytes, got 48". It is still refused (the key is base64
+  only), but the error now says it looks like hex and gives the right
+  command, `openssl rand -base64 32`.
+
 ## 0.1.0 (2026-12-16)
 
 The first public release: a rewrite of Tabidachi 1.x in Rust and HTMX,

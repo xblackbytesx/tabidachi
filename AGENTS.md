@@ -759,6 +759,16 @@ identity as author and committer (trees, messages and dates unchanged).
 - **Licenses**: `tzf-dist` (the time zone boundaries) is `MIT AND
   ODbL-1.0`; deny.toml allows ODbL for that crate only. It was there
   from the first commit, so `cargo deny` had never passed before.
+- **Secret key** (0.1.1): `TABIDACHI_SECRET_KEY` stays base64 only, one
+  way to write it (owner's choice, after accepting hex was tried and
+  rolled back). The owner's first deploy used `openssl rand -hex 32`,
+  which reads as 48 bytes; a rejected all-hex key now gets a "looks like
+  hex" error naming `openssl rand -base64 32`. Valid base64 is tried
+  first, so no good key is ever misread.
+- **Plain writing** (0.1.1, owner's request): the desk rules gain "How
+  to write": no em or en dashes as punctuation, no stock travel copy, no
+  exclamation marks or emoji. Asked in the prompt only; agent text is
+  never rewritten. A test keeps dashes out of the prompt itself.
 
 ## Trip layout (built 2026-12-16)
 
