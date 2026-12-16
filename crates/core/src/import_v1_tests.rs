@@ -198,3 +198,23 @@ fn loose_values_parse() {
     assert_eq!(date("2027-04-01T09:00:00Z"), Some("2027-04-01".parse().unwrap()));
     assert_eq!(date("late March"), None);
 }
+
+/// A real 1.x export crashed the import (a 502 behind the proxy): the
+/// private-value scan cut a dash in half. Dashes, yen signs and kana in
+/// every kind of text, invented content.
+#[test]
+fn any_characters_come_over() {
+    let json = r#"{"schemaVersion": "1.0", "title": "Dash — test", "startDate": "2027-04-01", "endDate": "2027-04-03",
+      "timezone": "Asia/Tokyo",
+      "legs": [{"sequence": 1, "destination": "Tokyo", "startDate": "2027-04-01", "endDate": "2027-04-03",
+        "notes": "Holiday — crowds",
+        "days": [{"date": "2027-04-02", "label": "Old town — slow", "notes": "Buses sell out — book ahead.",
+          "events": [{"sequence": 1, "type": "activity", "title": "Temple — Great Buddha", "notes": "— extra ¥20 —",
+            "startTime": "8:10"}],
+          "options": [{"sequence": 1, "title": "Option — one", "description": "Calm — no hiking.",
+            "events": [{"sequence": 1, "type": "activity", "title": "万 — ¥", "notes": "—"}]}]}]}],
+      "phrasebooks": [{"language": "Japanese", "phrases": [{"category": "Basics", "english": "Excuse me",
+        "local": "すみません", "notes": "Versatile — use it often."}]}]}"#;
+    let b = convert_fixture(json);
+    assert!(b.trip.items.iter().any(|i| i.title == "Temple \u{2014} Great Buddha"));
+}

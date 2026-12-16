@@ -152,7 +152,9 @@ pub fn scan(text: &str) -> Vec<(Class, String)> {
     };
     let flight = |w: &str| {
         let b = w.as_bytes();
-        (3..=6).contains(&b.len()) && pair(&w[..2]) && b[2..].iter().all(u8::is_ascii_digit)
+        // ASCII first: `w[..2]` cuts bytes, and a word like a lone dash is
+        // one character of three bytes.
+        w.is_ascii() && (3..=6).contains(&b.len()) && pair(&w[..2]) && b[2..].iter().all(u8::is_ascii_digit)
     };
     for (k, w) in words.iter().enumerate() {
         if w.contains('@') {
@@ -182,6 +184,23 @@ pub fn scan(text: &str) -> Vec<(Class, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scan_takes_any_text() {
+        // Words whose first character is wider than one byte (a lone dash,
+        // a yen sign, kana) once cut a character in half and panicked.
+        for text in [
+            "Yanaka \u{2014} old Tokyo",
+            "\u{2014}\u{2014}\u{2014}",
+            "\u{a5}20 extra",
+            "\u{4e07} \u{a5}10,000",
+            "\u{e9}\u{e9}12 AY\u{2014}1",
+        ] {
+            let _ = scan(text);
+        }
+        let found = scan("Flight AY0062 \u{2014} then home");
+        assert!(found.contains(&(Class::FlightNumbers, "AY0062".into())), "{found:?}");
+    }
 
     #[test]
     fn the_scan_finds_likely_values_and_little_else() {

@@ -96,7 +96,8 @@ pub fn hex(rgb: [u8; 3]) -> String {
 
 pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let s = s.strip_prefix('#')?;
-    if s.len() != 6 {
+    // ASCII first: the pairs below are cut by bytes.
+    if s.len() != 6 || !s.is_ascii() {
         return None;
     }
     let p = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok();
@@ -166,6 +167,13 @@ pub fn accent(pixels: impl Iterator<Item = [u8; 3]>) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_colors_are_ascii() {
+        assert_eq!(parse_hex("#c2462e"), Some([194, 70, 46]));
+        assert_eq!(parse_hex("#a\u{2014}bc"), None);
+        assert_eq!(parse_hex("#\u{e9}\u{e9}\u{e9}"), None);
+    }
 
     fn ok(rgb: [u8; 3]) -> bool {
         ink_contrasts(lin_to_oklab(linear(rgb))).iter().all(|k| *k >= MIN_CONTRAST)

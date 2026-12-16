@@ -488,7 +488,10 @@ fn item_line(i: &Item, input: &Input, h: &dyn Fn(Id) -> String) -> String {
 fn replace_caseless(hay: &str, needle: &str, with: &str) -> String {
     let lower = hay.to_lowercase();
     let n = needle.to_lowercase();
-    if lower.len() != hay.len() || n.is_empty() {
+    // Offsets carry over only if lowercasing keeps every character's byte
+    // length (equal totals are not enough: one can grow as another shrinks).
+    let same_widths = hay.chars().all(|c| c.to_lowercase().map(char::len_utf8).sum::<usize>() == c.len_utf8());
+    if !same_widths || n.is_empty() {
         // Lowercasing changed byte offsets: replace exact matches only.
         return hay.replace(needle, with);
     }
@@ -512,4 +515,20 @@ pub fn stop_of(trip: &Trip, focus: Focus) -> Option<&Stop> {
         Focus::Item(i) => trip.item(i).and_then(|i| trip.day(i.day)).and_then(|d| d.stop),
     };
     id.and_then(|s| trip.stop(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_caseless;
+
+    #[test]
+    fn caseless_replacing_keeps_to_character_boundaries() {
+        assert_eq!(replace_caseless("Kyoto and KYOTO", "kyoto", "[x]"), "[x] and [x]");
+        // The Kelvin sign lowercases to a one-byte k and the dotted I grows:
+        // the total length can match while the offsets do not.
+        let hay = "\u{212a}yoto \u{130}\u{130} Kyoto";
+        // Offsets no longer line up, so only exact matches are replaced (none
+        // here); the old code cut at shifted offsets and scrambled the text.
+        assert_eq!(replace_caseless(hay, "kyoto", "[x]"), hay);
+    }
 }

@@ -10,6 +10,12 @@
 
 ### Fixed
 
+- Importing a 1.x trip with a dash, yen sign or other non-ASCII
+  character in the wrong place crashed the request (a 502 behind a
+  proxy). The same mistake (cutting text by bytes) is fixed in stop
+  colors and in how private values are hidden from agents.
+- A bug in one request now answers with the error page and is logged,
+  instead of dropping the connection.
 - A `TABIDACHI_SECRET_KEY` made with `openssl rand -hex 32` failed with
   "must be 32 bytes, got 48". It is still refused (the key is base64
   only), but the error now says it looks like hex and gives the right

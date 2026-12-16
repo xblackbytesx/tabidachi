@@ -25,7 +25,7 @@ axum = { version = "0.8.9", features = ["multipart"] }
 # Already in the tree through axum: `stream::unfold` for the agent panel's events.
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tower-http = { version = "0.7", features = ["compression-gzip", "trace"] }
+tower-http = { version = "0.7", features = ["catch-panic", "compression-gzip", "trace"] }
 # Runtime queries only (no compile-time macros), so builds never need a live
 # database. Timestamps are jiff through jiff-sqlx (sqlx has no jiff feature).
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros", "json"] }

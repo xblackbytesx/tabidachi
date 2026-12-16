@@ -27,6 +27,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::routing::get;
 use sqlx::PgPool;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
@@ -89,6 +90,11 @@ pub fn router(state: AppState) -> Router {
         .merge(web::routes())
         .merge(api::routes())
         .layer(CompressionLayer::new())
+        // A bug in one request answers with the error page (and is logged)
+        // instead of dropping the connection, which a proxy shows as a 502.
+        .layer(CatchPanicLayer::custom(|_| {
+            axum::response::IntoResponse::into_response(error::Error::Internal(anyhow::anyhow!("a request panicked")))
+        }))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

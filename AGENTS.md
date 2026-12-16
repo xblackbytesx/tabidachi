@@ -765,6 +765,13 @@ identity as author and committer (trees, messages and dates unchanged).
   which reads as 48 bytes; a rejected all-hex key now gets a "looks like
   hex" error naming `openssl rand -base64 32`. Valid base64 is tried
   first, so no good key is ever misread.
+- **Text is cut by characters** (0.1.1): a real 1.x export panicked the
+  import (`private::scan` took `w[..2]` of a lone em dash), which the
+  proxy showed as a 502. Fixed there, in `color::parse_hex` and in
+  `replace_caseless` (per-character widths, not equal totals); byte
+  slices are only taken at `find` offsets or after an ASCII check.
+  `CatchPanicLayer` turns any handler panic into the 500 page. The 1.x
+  format and the database were not changed.
 - **Plain writing** (0.1.1, owner's request): the desk rules gain "How
   to write": no em or en dashes as punctuation, no stock travel copy, no
   exclamation marks or emoji. Asked in the prompt only; agent text is
