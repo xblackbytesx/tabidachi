@@ -25,6 +25,8 @@ pub struct Tools {
     pub guide: bool,
     pub search: bool,
     pub read_page: bool,
+    /// The server looks photos up (Photos plan): propose_photos.
+    pub photos: bool,
 }
 
 const DESK: &str = "You are a travel agent at a desk, helping one traveler with a trip they are planning. \
@@ -78,6 +80,10 @@ Never put any of them in a search query, a web address or any tool argument, and
         }
     }
     s.push_str("Never write a placeholder into a proposal.");
+    if f.tools.photos {
+        s.push_str("\n\n");
+        s.push_str(PHOTOS);
+    }
     if f.hermes {
         s.push_str("\n\n");
         s.push_str(&answer_format());
@@ -89,6 +95,12 @@ text you write outside them is shown to the traveler as a short note.",
     }
     s
 }
+
+const PHOTOS: &str = "Photos: stops and plans marked (no photo) have none. When the traveler asks for photos, \
+or when you add a stop, ask for one (propose_photos, or photos in an answer block): for a stop, words for a wide view of the town or landscape \
+(\"Hallstatt village from the lake\"); for a plan, the sight or place itself (\"Todai-ji Great Buddha Hall\"). \
+The server searches free photo libraries for those words only; never give a picture's web address. \
+A photo for something that has one is offered to the traveler, never put in its place.";
 
 const WISHLIST: &str = "How to answer: propose ideas for the whole trip (leave out stop): \
 real things to do between the start, the end and the fixed days, spread over the region rather than all in one town, \
@@ -135,6 +147,7 @@ followed by exactly one fenced block tagged tabidachi holding JSON:
  \"ideas\": [{{\"stop\": \"s1\", \"title\": \"...\", \"kind\": \"sight\", \"why\": \"...\", \"minutes\": 90, \"notes\": \"...\", \"place\": \"name of the place\", \"url\": \"https://...\", \"tickets\": \"advised\", \"tickets_note\": \"...\", \"group\": \"...\"}}],
  \"changes\": [{{\"op\": \"add_plan\", \"day\": \"d3\", \"kind\": \"activity\", \"title\": \"...\", \"start\": \"14:00\", \"duration_min\": 120, \"place\": \"...\", \"notes\": \"...\"}}],
  \"left_out\": [{{\"idea\": \"i4\", \"reason\": \"...\"}}],
+ \"photos\": [{{\"for\": \"s1\", \"query\": \"...\"}}],
  \"question\": null}}
 ```
 
@@ -145,6 +158,7 @@ add_stop (name, nights, after: a stop or \"start\", last when left out; the firs
 set_nights (stop, nights), move_stop (stop, after: a stop or \"start\"), remove_stop (stop), \
 place_idea (idea, day, start). add_stop takes fixed (f1) for a fixed day's stop; a day of a new stop is n1.1, n1.2. \
 left_out is only for drafts: wanted ideas not placed, with a reason. \
+photos asks the server to find a photo for a stop or plan (for: its handle, query: what it should show), when photos are on. \
 Leave out what you do not propose. A question is {{\"question\": \"...\", \"answers\": [\"...\", \"...\"]}} with two to four short answers; \
 ask one instead of proposing only when the answer changes everything.",
         kinds().join(", ")
@@ -244,6 +258,19 @@ pub fn tools(t: &Tools) -> Value {
                 }}}
         }}
     }}));
+    if t.photos {
+        v.push(json!({"type": "function", "function": {
+            "name": "propose_photos",
+            "description": "Ask the server to find a photo for stops and plans: it searches free photo libraries for your words. One without a photo gets it; one with a photo has it offered to the traveler.",
+            "parameters": {"type": "object", "additionalProperties": false, "required": ["photos"], "properties": {
+                "photos": {"type": "array", "maxItems": 30, "items": {"type": "object", "additionalProperties": false,
+                    "required": ["for", "query"], "properties": {
+                    "for": {"type": "string", "description": "A stop (s1) or an activity or meal plan (d3i2)."},
+                    "query": {"type": "string", "description": "What the photo should show, a few words: the town, sight or landscape."}
+                }}}
+            }}
+        }}));
+    }
     v.push(json!({"type": "function", "function": {
         "name": "ask_choice",
         "description": "Ask the traveler one question with two to four short answers, when the answer changes what you propose. At most once.",

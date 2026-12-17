@@ -45,7 +45,11 @@ Trip layout (the agent column, centered or full, Preview) approved
 decisions that swap one card, More as a popover) approved 2026-12-16,
 every choice as recommended, and built the same day, see "Calm trip view
 (built)". Release 0.1.0 (the first public release) prepared 2026-12-16,
-see "Release 0.1.0 prep"; the tag is the owner's.**
+see "Release 0.1.0 prep"; the tag is the owner's. "Photos plan"
+drafted 2026-12-16, approved 2026-12-17 with every choice as
+recommended, and built the same day as release 0.2.0, see "Photos
+(built)"; its exit criteria (a real 1.x import, a Hermes agent, the
+owner's server) are the owner's to run, and the tag is the owner's.**
 
 ## Why a second version
 
@@ -1710,6 +1714,182 @@ collapse is CSS.
    tab opens again. (b) They disappear at once, with the collapse, no Undo.
 4. **Title and dates.** (a, recommended) The editor sheet. (b) A popover
    like More.
+
+## Photos plan: a picture on every banner and on the plans that deserve one (drafted 2026-12-16 from the owner's feedback; approved 2026-12-17, every choice as recommended)
+
+The owner: photos are a big part of the visual itinerary, yet few trips
+show any. Headers (stop banners) first, then activities. Upload, search
+and pick, or let the agent find them; no extra buttons, folded into the
+edits that already exist.
+
+What the investigation found:
+
+- **Imports never look photos up.** `auto_cover` runs for stops added by
+  hand or by an accepted route proposal, not for imported stops; a 1.x
+  file only references its photos (`/uploads/...`), so imported trips have
+  none at all.
+- **Plans cannot hold a photo**: `items` has no image column. Agent ideas
+  do get photos (`desk::ideas::photo`), and placing one drops it.
+- **Finding is blind and one at a time**: a stop's name goes to the
+  Wikipedia lead photo, Pexels and a Commons search, and the sheet shows
+  one result ("Another one"), never a choice.
+- **Places forget their Wikidata link**: Nominatim can return the
+  OpenStreetMap `wikidata` tag (`extratags=1`), the most precise way to a
+  venue's own photo (Wikidata's image, P18). We do not ask for it.
+- **The maps the owner saw are the stop maps** under a banner; a banner
+  with no cover shows its color. On the owner's server the background
+  lookups found nothing for new stops either; the log says why
+  (`docker logs tabidachi-app 2>&1 | grep -iE "wikipedia|wikimedia|cover"`).
+  That comes first: if lookups fail there, nothing below shows.
+
+The plan:
+
+1. **One photo picker for stops and plans.** The cover sheet becomes a
+   picker: the search shows six candidates at once (thumbnails fetched by
+   the server from the allowed image hosts only, kept in memory for ten
+   minutes under random ids, never a URL from the browser), pick one, or
+   upload, or remove. "More" fetches the next six. Same sheet for a plan.
+2. **Plans get a photo** (migration: `items.image`, like `ideas.image`).
+   It lives in the plan's edit sheet as a "Photo" section (no new button
+   on the card). Placing an idea carries its photo over. Transit and note
+   plans have none.
+3. **Shown where it reads well**: on the day, a plan with a photo shows a
+   small square thumbnail at the card's end; Preview, print and share
+   links show it wider beside the plan. No photo, no space taken.
+4. **Precise sources first.** Places keep `wikidata` from the search
+   (migration: `places.wikidata`); a place's own photo comes from
+   Wikidata, then its Wikipedia article. Library searches (Commons,
+   Pexels) only for stops and for the picker, where a person chooses.
+5. **Automatic, in the background, rate-limited**: a new stop as now; an
+   imported trip's stops after the import is confirmed; a plan when it
+   gets a place with a Wikidata link or comes from an idea. One queue per
+   server, one lookup a second, retried after a 429, so a 20-stop import
+   does not trip Wikimedia's limits. Restart loses the queue; nothing is
+   half-written.
+6. **The agent finds photos**: a new change kind, `set_photo`, for a stop
+   or a plan, with a search phrase the agent chooses ("Fushimi Inari
+   Taisha torii", not "Explore the shrine"). The server resolves it to a
+   real photo from the allowed hosts before the traveler sees it; the
+   agent never supplies an image URL. A preset ask, "Find photos for this
+   trip", covers every stop and plan without one.
+7. **Credits everywhere a photo shows**, as covers do now. Unsplash stays
+   out (hotlinking, decided in milestone 2).
+
+Choices for the owner:
+
+1. **What the agent's photos do.** (a) A photo for something that has
+   none is set straight away (each with Undo in its sheet); replacing a
+   photo you already have is a proposal to accept. (b) Every photo is a
+   proposal, shown dashed. (c) No agent photos; the server's own lookups
+   only. *Recommended: (a).* The agent still never touches the itinerary;
+   a photo is presentation, and the owner asked for it to be automatic.
+2. **Plan photos on the day.** (a) A small thumbnail at the card's end,
+   bigger in Preview, print and share. (b) Only in Preview, print and
+   share; the working view stays text. *Recommended: (a).*
+3. **Automatic photos for plans.** (a) Only from precise sources (the
+   place's Wikidata or Wikipedia photo, an idea's photo); never a library
+   search on a plan's title. (b) Also a library search by title.
+   *Recommended: (a)*: "Explore Namba area" would find someone's random
+   street photo; a wrong photo is worse than none.
+4. **Picking a cover.** (a) Six candidates to choose from, as above.
+   (b) Keep one at a time. *Recommended: (a)*, which replaces milestone
+   2's "one at a time" decision at the owner's request.
+
+Done when: a 1.x import shows covers on every stop within a minute or
+two; putting an agent idea on a day keeps its photo; a plan's sheet can
+search, pick, upload and remove; "Find photos for this trip" fills the
+gaps through a Hermes agent; nothing loads from another origin (CSP
+unchanged); the owner's server shows the photos.
+
+Version: building starts by setting the workspace to `0.2.0-dev`.
+
+## Photos (built)
+
+Built 2026-12-17 as planned, with every choice as recommended; shipped as
+0.2.0. What it is, and where it differs from the plan:
+
+- **One queue** (`photos.rs`): a single worker per server, one lookup a
+  second, a 429 retried twice (30 s, then 60 s), a bounded backlog
+  (2000; more are dropped and logged). A lookup that fills a slot
+  (`Then::Fill`) is skipped when the slot has a photo by its turn and is
+  set with `only_if_empty`, so it never replaces a photo someone chose
+  meanwhile. The same fill lookup is not repeated for a day (in memory),
+  which lets every change queue a trip's gaps without asking the photo
+  sites again. A picture that could not be set is deleted.
+- **What is queued**: `fill_gaps` after an import is confirmed (both
+  formats), after any accepted proposal, and after a web edit that adds or
+  changes a plan or stop; plus a new stop's own lookup as before (by its
+  name; `fill_gaps` searches by its place's name). Idea photos go through
+  the same queue.
+- **Plan photos come from precise sources only** (choice 3): the place's
+  Wikidata image (P18), else the Wikipedia lead photo of the article
+  titled exactly like the place, else, for an activity without a place,
+  titled like the plan. Disambiguation pages are skipped. A meal without a
+  place is never looked up ("Lunch" has an article). No library search on
+  a plan's title, ever. Placing an idea (from the board or by an accepted
+  draft) copies its photo to the plan when the plan has none.
+- **Places keep their Wikidata id**: Nominatim is asked with
+  `extratags=1`; `places.wikidata` (migration 0011) is stored when a place
+  is chosen, and a place stored earlier learns it the next time it is
+  chosen.
+- **Wikimedia sizes**: a banner needs a landscape photo at least 1200
+  wide; a plan photo at least 480 on its short side. Commons is asked for
+  a 1920 wide copy, the picker shows 330 wide ones re-encoded to 400 px.
+- **The picker** is one sheet for stops (`/stops/{sid}/cover`, paths
+  kept) and plans (`/items/{iid}/photo`): six candidates, "More photos"
+  for the next six, upload, remove. Candidates live in memory under random
+  tokens for ten minutes (at most 600), belong to the person who searched,
+  and their small copies are fetched from the allowed image hosts and
+  encoded again here before the browser sees them. Picking downloads the
+  full size and stores it like an upload's. A plan's sheet shows its photo
+  with "Add a photo" or "Change the photo"; journeys and notes have none.
+  This replaces milestone 2's "one at a time" cover search.
+- **Shown**: a 3.5rem square at a plan card's end in the editor; 6rem
+  (9rem from 48rem wide) in Preview, print and share links. Share links
+  serve plan photos too. No credit on the page (see "Photo viewer").
+- **The agent asks, the server finds** (choice 1). Differs from the plan:
+  not a `set_photo` change kind, because a photo for an empty slot is set
+  straight away and is not an itinerary change. Agents get a
+  `propose_photos` tool (Hermes: a `photos` list in its block) taking a
+  handle and a few words; the words pass the tripwire, and the server
+  searches every source with them. An agent never gives a picture's
+  address. Stops and activity or meal plans without a photo are marked
+  "(no photo)" in the context when photos are on. Something without a
+  photo gets the find (Undo is the sheet's Remove); something with one
+  gets an offer in `photo_picks` (not `proposals`: no ops, no partial
+  accepts), shown in "Waiting for you" with "Use it" and "Keep mine" and
+  counted like a proposed change. The preset "Find photos for the stops and
+  plans without one" is shown only when the server looks photos up.
+- **Collected pictures**: `images::collect` now also keeps a picture a
+  plan or a waiting offer uses.
+- **What leaves the server**: as before, place and stop names and the
+  agent's words go to Wikipedia, Wikimedia Commons and Pexels (when a key
+  is set); Wikidata (`wikidata.org`) is new, asked with an item id only.
+
+## Photo viewer (decided 2026-12-17)
+
+The owner found the credits on banners and plan photos distracting: this is
+a private planner, not a public showing. Decided:
+
+- **No credit on the page.** Banners, the trip's cover, plan photos and the
+  picker show none. The credit is still stored and travels with each photo
+  as `data-view-credit` and `data-view-source`.
+- **Photos open in a viewer**: one native `<dialog>` per page (base.html,
+  `_cover.html` `viewer()`), filled by app.js. A plan photo is a button;
+  a banner or the trip's cover opens on a click on its empty parts (not on
+  links, buttons or forms, not after selecting text), and a button behind
+  the text makes it reachable by keyboard. The viewer steps through every
+  photo on the page in order (arrows, arrow keys, swipe), showing each
+  once (the trip's cover is its first stop's), with the name and "2 / 9".
+  Escape, the close button or a click on the backdrop closes it.
+- **The credit lives behind (i)** in the viewer, hidden by default and
+  hidden again on every photo; its "Source" link only for https addresses.
+  This keeps CC BY and BY-SA attribution reachable for the photos a share
+  link shows to others (Pexels asks for none), at no cost to the page.
+  Uploads have no credit and no (i).
+- Checked on a static copy of the markup in headless Chromium (desktop
+  and phone): banner click, (i), arrows, Escape, keyboard, no script
+  errors. Not yet in the running app.
 
 ## Milestone 8 plan: confirmations and MCP (drafted 2026-12-14 as milestone 6, deferred by the owner the same day; renumbered 8 on 2026-12-15; choices unanswered)
 

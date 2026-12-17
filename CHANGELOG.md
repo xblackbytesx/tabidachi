@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+### Added
+
+- Plans can have a photo: activities and meals show a small square at the
+  end of their card, larger in Preview, print and share links. Add one
+  from the plan's sheet (search, pick or upload).
+- The photo picker shows six photos to choose from, with "More photos"
+  for the next six, for stop banners and plans alike.
+- Photos arrive by themselves, in the background: an imported trip's
+  stops get banners, and a plan at a place gets that place's own photo
+  (from Wikidata or its Wikipedia article, never a guess from the plan's
+  title). Putting an agent's idea on a day keeps its photo.
+- Photos open in a viewer: tap a plan's photo, a stop's banner or the
+  trip's cover to see it large, and step through every photo of the trip
+  with the arrows, the arrow keys or a swipe.
+- Agents can find photos: ask "Find photos for the stops and plans
+  without one". A stop or plan without a photo gets it; for one that has
+  a photo, the new one waits in "Waiting for you" to use or not.
+
+### Changed
+
+- Photo credits are no longer shown on banners and covers; each one waits
+  behind the (i) in the photo viewer.
+- Photo lookups go through one queue per server, a second apart and
+  retried when a photo site asks to slow down, so a large import no
+  longer trips its limits.
+- Place search asks OpenStreetMap for the place's Wikidata id, which is
+  how a place's own photo is found. Wikidata is a new outside service
+  (asked with that id only).
+
 ## 0.1.1 (2026-12-16)
 
 ### Changed

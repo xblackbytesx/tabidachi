@@ -257,6 +257,7 @@ pub async fn confirm(
     built.move_to_private(&chosen);
     let target = if replace { Target::Replace } else { Target::New };
     let trip = exchange::insert(&st.pool, &st.secrets, owner, built, target, "import", Some(id)).await?;
+    crate::photos::fill_gaps_later(&st, owner, trip);
     Ok(go(&headers, &format!("/trips/{trip}")))
 }
 

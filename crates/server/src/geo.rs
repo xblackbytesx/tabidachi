@@ -36,6 +36,9 @@ pub struct Hit {
     pub lon: f64,
     pub osm_type: String,
     pub osm_id: i64,
+    /// The OSM `wikidata` tag ('Q12345'), or empty: the way to the place's
+    /// own photo.
+    pub wikidata: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -90,6 +93,7 @@ impl Geo {
             ("q", q.to_string()),
             ("format", "jsonv2".into()),
             ("addressdetails", "1".into()),
+            ("extratags", "1".into()),
             ("limit", "6".into()),
             ("accept-language", "en".into()),
         ];
@@ -140,6 +144,8 @@ struct Raw {
     osm_id: i64,
     #[serde(default)]
     address: HashMap<String, String>,
+    #[serde(default)]
+    extratags: Option<HashMap<String, serde_json::Value>>,
 }
 
 /// Nominatim's jsonv2 answer, as hits.
@@ -175,6 +181,14 @@ pub fn parse(body: &[u8]) -> Result<Vec<Hit>, GeoError> {
                 lon,
                 osm_type: clip(&r.osm_type, 16),
                 osm_id: r.osm_id,
+                wikidata: r
+                    .extratags
+                    .as_ref()
+                    .and_then(|t| t.get("wikidata"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|q| crate::covers::is_qid(q))
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect())

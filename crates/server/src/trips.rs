@@ -813,26 +813,51 @@ pub struct Cover {
     pub license: String,
 }
 
-/// Every stop's cover in a trip, by stop.
+/// Every photo in a trip: stops' covers and plans' photos, by the stop's or
+/// the plan's id (ids never collide, so views look either up here).
 pub async fn covers(pool: &PgPool, trip: Uuid) -> Result<HashMap<Uuid, Cover>, sqlx::Error> {
     let rows: Vec<(Uuid, Uuid, String, String, String, String, String)> = sqlx::query_as(
         "SELECT s.id, i.id, i.accent, i.source, i.source_url, i.author, i.license \
-         FROM stops s JOIN images i ON i.id = s.cover WHERE s.trip = $1",
+         FROM stops s JOIN images i ON i.id = s.cover WHERE s.trip = $1 \
+         UNION ALL SELECT it.id, i.id, i.accent, i.source, i.source_url, i.author, i.license \
+         FROM items it JOIN images i ON i.id = it.image WHERE it.trip = $1",
     )
     .bind(trip)
     .fetch_all(pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(stop, image, accent, source, source_url, author, license)| {
-            (stop, Cover { image, accent, source, source_url, author, license })
+        .map(|(of, image, accent, source, source_url, author, license)| {
+            (of, Cover { image, accent, source, source_url, author, license })
         })
         .collect())
 }
 
-/// Set (or clear) a stop's cover; returns the cover it replaced. Covers sit
-/// outside the operations (they are presentation the server fetches), but
-/// the same lock and journal apply.
+/// What has a photo slot: a stop (its cover) or a plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhotoOf {
+    Stop(Uuid),
+    Item(Uuid),
+}
+
+impl PhotoOf {
+    pub fn id(self) -> Uuid {
+        match self {
+            PhotoOf::Stop(id) | PhotoOf::Item(id) => id,
+        }
+    }
+}
+
+/// What `set_photo` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Photoed {
+    /// Set; the photo it replaced, if any.
+    Set(Option<Uuid>),
+    /// Left alone: it has a photo and only an empty slot was to be filled.
+    Kept,
+}
+
+/// Set (or clear) a stop's cover; returns the cover it replaced.
 pub async fn set_cover(
     pool: &PgPool,
     owner: Uuid,
@@ -840,17 +865,46 @@ pub async fn set_cover(
     stop: Uuid,
     image: Option<Uuid>,
 ) -> Result<Option<Uuid>, ChangeError> {
+    match set_photo(pool, owner, trip, PhotoOf::Stop(stop), image, false).await? {
+        Photoed::Set(old) => Ok(old),
+        Photoed::Kept => Ok(None),
+    }
+}
+
+/// Set (or clear) a stop's or a plan's photo. Photos sit outside the
+/// operations (they are presentation the server fetches), but the same
+/// lock and journal apply. `only_if_empty`: a background lookup never
+/// replaces a photo someone chose meanwhile.
+pub async fn set_photo(
+    pool: &PgPool,
+    owner: Uuid,
+    trip: Uuid,
+    of: PhotoOf,
+    image: Option<Uuid>,
+    only_if_empty: bool,
+) -> Result<Photoed, ChangeError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 7))").bind(trip).execute(&mut *tx).await?;
-    let old: Option<Option<Uuid>> = sqlx::query_scalar(
-        "SELECT s.cover FROM stops s JOIN trips t ON t.id = s.trip WHERE s.id = $1 AND t.id = $2 AND t.owner = $3",
-    )
-    .bind(stop)
-    .bind(trip)
-    .bind(owner)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let (current, update, op) = match of {
+        PhotoOf::Stop(_) => (
+            "SELECT x.cover FROM stops x JOIN trips t ON t.id = x.trip \
+             WHERE x.id = $1 AND t.id = $2 AND t.owner = $3 AND x.deleted_at IS NULL",
+            "UPDATE stops SET cover = $2 WHERE id = $1",
+            serde_json::json!([{ "op": "set_cover", "stop": of.id(), "image": image }]),
+        ),
+        PhotoOf::Item(_) => (
+            "SELECT x.image FROM items x JOIN trips t ON t.id = x.trip \
+             WHERE x.id = $1 AND t.id = $2 AND t.owner = $3 AND x.deleted_at IS NULL",
+            "UPDATE items SET image = $2 WHERE id = $1",
+            serde_json::json!([{ "op": "set_photo", "item": of.id(), "image": image }]),
+        ),
+    };
+    let old: Option<Option<Uuid>> =
+        sqlx::query_scalar(current).bind(of.id()).bind(trip).bind(owner).fetch_optional(&mut *tx).await?;
     let Some(old) = old else { return Err(ChangeError::NotFound) };
+    if only_if_empty && old.is_some() {
+        return Ok(Photoed::Kept);
+    }
     if let Some(img) = image {
         let mine: Option<Uuid> = sqlx::query_scalar("SELECT id FROM images WHERE id = $1 AND owner = $2")
             .bind(img)
@@ -861,15 +915,15 @@ pub async fn set_cover(
             return Err(ChangeError::NotFound);
         }
     }
-    sqlx::query("UPDATE stops SET cover = $2 WHERE id = $1").bind(stop).bind(image).execute(&mut *tx).await?;
+    sqlx::query(update).bind(of.id()).bind(image).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO trip_changes (trip, user_id, actor, ops) VALUES ($1, $2, 'you', $3)")
         .bind(trip)
         .bind(owner)
-        .bind(sqlx::types::Json(serde_json::json!([{ "op": "set_cover", "stop": stop, "image": image }])))
+        .bind(sqlx::types::Json(op))
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(old)
+    Ok(Photoed::Set(old))
 }
 
 /// A picture's owner, for serving it.

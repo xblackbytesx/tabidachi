@@ -1,8 +1,8 @@
 {%- import "_icons.html" as icons -%}
 {%- import "_cover.html" as covers -%}
 {#- The trip's head: title, dates, actions. Expects `t` and `oob`. -#}
-<header id="trip-head" class="hero trip-head{% if t.cover.is_some() %} has-cover{% endif %}" data-accent="{{ t.accent }}" aria-labelledby="trip-title"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
-  {% if let Some(c) = t.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
+<header id="trip-head" class="hero trip-head{% if t.cover.is_some() %} has-cover{% endif %}" data-accent="{{ t.accent }}" aria-labelledby="trip-title"{% if oob %} hx-swap-oob="outerHTML"{% endif %}{% if let Some(c) = t.cover %}{% call covers::view(c, t.title) %}{% endcall %}{% endif %}>
+  {% if let Some(c) = t.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}<button type="button" class="banner-view" data-view-open aria-label="View the cover photo"></button>{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
   <div class="hero-text">
     <p class="eyebrow">{{ t.dates }}</p>
     <h1 id="trip-title">{{ t.title }}</h1>

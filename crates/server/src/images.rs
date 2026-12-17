@@ -85,6 +85,32 @@ pub fn prepare(bytes: &[u8]) -> Result<Prepared, ImageError> {
     Ok(Prepared { width: rgb.width(), height: rgb.height(), accent, files })
 }
 
+/// A small JPEG copy, at most `max` pixels wide or high: for the picker's
+/// candidates, so bytes from a photo host are never served as they came.
+/// CPU work: call from `spawn_blocking`.
+pub fn thumbnail(bytes: &[u8], max: u32) -> Result<Vec<u8>, ImageError> {
+    if bytes.len() > MAX_BYTES {
+        return Err(ImageError::TooLarge);
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| ImageError::NotAPicture)?;
+    if !matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)) {
+        return Err(ImageError::NotAPicture);
+    }
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    reader.limits(limits);
+    let decoder = reader.into_decoder().map_err(|_| ImageError::NotAPicture)?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(ImageError::TooLarge);
+    }
+    let img = DynamicImage::from_decoder(decoder).map_err(|_| ImageError::NotAPicture)?;
+    let small = DynamicImage::ImageRgb8(img.thumbnail(max, max).to_rgb8());
+    let mut out = Vec::new();
+    JpegEncoder::new_with_quality(&mut out, QUALITY).encode_image(&small).map_err(|_| ImageError::NotAPicture)?;
+    Ok(out)
+}
+
 /// At start: the pictures' folder exists and takes writes, or the server
 /// says so and stops (a missing volume would otherwise surface only when
 /// someone adds a photo, and fill the container's own disk if writable).
@@ -148,7 +174,9 @@ pub async fn store(
 pub async fn collect(pool: &PgPool, dir: &Path, id: Uuid) -> Result<(), sqlx::Error> {
     let gone = sqlx::query(
         "DELETE FROM images i WHERE i.id = $1 AND NOT EXISTS (SELECT 1 FROM stops s WHERE s.cover = i.id) \
-         AND NOT EXISTS (SELECT 1 FROM ideas d WHERE d.image = i.id)",
+         AND NOT EXISTS (SELECT 1 FROM ideas d WHERE d.image = i.id) \
+         AND NOT EXISTS (SELECT 1 FROM items t WHERE t.image = i.id) \
+         AND NOT EXISTS (SELECT 1 FROM photo_picks p WHERE p.image = i.id)",
     )
     .bind(id)
     .execute(pool)

@@ -43,6 +43,7 @@
         <input type="hidden" name="lon" value="{{ h.lon }}">
         <input type="hidden" name="osm_type" value="{{ h.osm_type }}">
         <input type="hidden" name="osm_id" value="{{ h.osm_id }}">
+        <input type="hidden" name="wikidata" value="{{ h.wikidata }}">
         <button type="submit" class="place-hit"><strong>{{ h.name }}</strong><span class="meta">{% if !h.area.is_empty() %}{{ h.area }}, {% endif %}{{ h.country }}</span></button>
       </form>
     </li>

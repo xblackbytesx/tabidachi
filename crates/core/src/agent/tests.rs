@@ -128,6 +128,7 @@ fn no_id_and_no_excluded_value_in_any_context() {
                     traveler: &traveler,
                     focus,
                     classes: &classes,
+                    photos: None,
                 });
                 assert!(!has_uuid(&ctx.text), "an id in the {name} context:\n{}", ctx.text);
                 assert!(!ctx.text.contains("Dorpsstraat"), "home's street reached an agent");
@@ -170,6 +171,7 @@ fn contexts_read_well() {
         traveler: &traveler,
         focus: Focus::Stop(stop),
         classes: &[],
+        photos: None,
     });
     assert!(ctx.text.contains("Route:\n- s1 "), "{}", ctx.text);
     assert!(ctx.text.contains("Food: Vegetarian"));
@@ -246,6 +248,7 @@ fn changes_apply_partly_and_say_why() {
         traveler: &Traveler::default(),
         focus: Focus::Day(d1),
         classes: &[],
+        photos: None,
     });
     let booked_h = ctx.handles.of(booked).unwrap().to_string();
     let list: Vec<Change> = serde_json::from_value(json!([
@@ -322,6 +325,7 @@ fn ideas_find_their_stop() {
             traveler: &Traveler::default(),
             focus: Focus::Trip,
             classes: &[],
+            photos: None,
         })
     };
     let ctx = base(None);
@@ -354,6 +358,63 @@ fn hermes_answers_are_read_from_their_block() {
 }
 
 #[test]
+fn photo_asks_read_and_marks_show_what_has_none() {
+    let a = proposal::answer_in(
+        "```tabidachi\n{\"summary\": \"Photos\", \"photos\": [{\"for\": \"s1\", \"query\": \"  Nara   park \"}]}\n```",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(a.photos.len(), 1);
+    assert_eq!(a.photos[0].target, "s1");
+    assert_eq!(a.photos[0].words().as_deref(), Some("Nara park"));
+    let bad = proposal::answer_in(
+        "```tabidachi\n{\"photos\": [{\"for\": \"s1\", \"query\": \"x\", \"url\": \"https://a\"}]}\n```",
+    );
+    assert!(bad.unwrap().is_err(), "an agent never gives a picture's address");
+    assert_eq!(proposal::PhotoAsk { target: "s1".into(), query: " ".into() }.words(), None);
+
+    let f = fixture("kansai");
+    let traveler = Traveler::default();
+    let input = |photos| Input {
+        trip: &f.trip,
+        places: &f.places,
+        private: &f.private,
+        ideas: &[],
+        traveler: &traveler,
+        focus: Focus::Trip,
+        classes: &[],
+        photos,
+    };
+    let off = context::build(&input(None));
+    assert!(!off.text.contains("(no photo)"), "no marks when photos are off");
+    let first = f.trip.route()[0].id;
+    let have: std::collections::HashSet<Id> = f.trip.route().iter().skip(1).map(|s| s.id).collect();
+    let on = context::build(&input(Some(&have)));
+    let marked: Vec<&str> = on.text.lines().filter(|l| l.contains("(no photo)")).collect();
+    let h = on.handles.of(first).unwrap();
+    assert!(marked.iter().any(|l| l.starts_with(&format!("- {h} "))), "the first stop has none: {marked:?}");
+    assert!(
+        !marked.iter().any(|l| l.contains(" transit ") || l.contains(" note ")),
+        "journeys and notes never get one: {marked:?}"
+    );
+
+    let t = Tools { photos: true, ..Tools::default() };
+    for hermes in [false, true] {
+        let s = prompt::system(&Facts { hermes, classes: &[], tools: &t });
+        assert!(s.contains("never give a picture's web address"), "hermes={hermes}");
+    }
+    assert!(!prompt::system(&Facts { hermes: false, classes: &[], tools: &Tools::default() }).contains("Photos:"));
+    let names: Vec<String> = prompt::tools(&t)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["function"]["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.contains(&"propose_photos".to_string()));
+    assert!(!prompt::tools(&Tools::default()).to_string().contains("propose_photos"));
+}
+
+#[test]
 fn the_system_prompt_follows_the_profile() {
     let t = Tools { places_near: true, ..Tools::default() };
     let none = prompt::system(&Facts { hermes: false, classes: &[], tools: &t });
@@ -383,6 +444,7 @@ fn route_changes_use_new_stops_and_keep_what_is_booked() {
         traveler: &Traveler::default(),
         focus: Focus::Route,
         classes: &[],
+        photos: None,
     });
     assert!(ctx.text.contains("The ask is about: the route"), "{}", ctx.text);
     assert!(
@@ -466,6 +528,7 @@ fn a_blank_trip_gets_a_route() {
         traveler: &Traveler::default(),
         focus: Focus::Route,
         classes: &[],
+        photos: None,
     });
     assert!(ctx.text.contains("Route:\n- no stops yet: the route is open."), "{}", ctx.text);
     assert!(ctx.text.contains("- When: April"));
@@ -553,6 +616,7 @@ fn draft_ctx(trip: &Trip, places: &HashMap<Id, PlaceBrief>, ideas: &[IdeaBrief])
         traveler: &Traveler::default(),
         focus: Focus::Draft,
         classes: &[],
+        photos: None,
     })
 }
 
@@ -587,6 +651,7 @@ fn input_of<'a>(trip: &'a Trip, places: &'a HashMap<Id, PlaceBrief>, ideas: &'a 
         traveler: TRAVELER.get_or_init(Traveler::default),
         focus: Focus::Trip,
         classes: &[],
+        photos: None,
     }
 }
 

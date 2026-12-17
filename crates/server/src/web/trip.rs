@@ -139,6 +139,9 @@ pub struct ItemSheet {
     pub private: Vec<Masked>,
     pub classes: Vec<Opt>,
     pub place_field: tripview::PlaceField,
+    /// Activities and meals can have a photo (Photos plan).
+    pub photo_ok: bool,
+    pub photo: Option<tripview::CoverView>,
 }
 
 pub struct LegForm {
@@ -198,16 +201,34 @@ pub struct StaySheet {
     pub classes: Vec<Opt>,
 }
 
-pub struct CoverSheet {
+pub struct PhotoSheet {
     pub trip: Uuid,
-    pub stop: Uuid,
-    pub stop_name: String,
-    pub cover: Option<tripview::CoverView>,
-    /// What "Find a photo" searches for, and how many results to skip.
+    /// The picker's address: `/trips/{id}/stops/{sid}/cover` or
+    /// `/trips/{id}/items/{iid}/photo`.
+    pub base: String,
+    /// A plan's photo (else a stop's banner).
+    pub item: bool,
+    pub id: Uuid,
+    pub name: String,
+    pub photo: Option<tripview::CoverView>,
+    /// What the search box holds, and which six of the results show.
     pub query: String,
-    pub next: usize,
+    pub page: usize,
+    pub picks: Vec<PickView>,
+    /// More results after these.
+    pub more: bool,
+    /// A search ran (so no picks means none fitted).
+    pub searched: bool,
+    /// The photo sites asked us to slow down.
+    pub busy: bool,
     /// Whether this server looks photos up at all.
     pub search: bool,
+}
+
+/// A candidate in the picker.
+pub struct PickView {
+    pub token: String,
+    pub credit: String,
 }
 
 /// Share links: who each is for, what it shows, and a form for another.
@@ -228,9 +249,9 @@ pub struct LinkRow {
 
 pub enum Sheet {
     Head(HeadSheet),
-    Item(ItemSheet),
+    Item(Box<ItemSheet>),
     Stay(StaySheet),
-    Cover(CoverSheet),
+    Photo(PhotoSheet),
     Share(ShareSheet),
     Brief(BriefSheet),
 }
@@ -437,6 +458,8 @@ fn item_sheet(l: &Loaded, item: Uuid) -> Option<ItemSheet> {
             target: "#sheet",
             swap: "innerHTML",
         },
+        photo_ok: matches!(i.kind, Kind::Activity | Kind::Meal),
+        photo: l.covers.get(&i.id).map(tripview::CoverView::from),
     })
 }
 
@@ -632,7 +655,16 @@ pub(super) async fn after_desk_offer(
 }
 
 async fn apply(st: &AppState, owner: Uuid, id: Uuid, batch: Batch) -> Result<Trip, Error> {
-    Ok(trips::change(&st.pool, &st.secrets, owner, id, "you", batch).await?)
+    let photos = batch
+        .ops
+        .iter()
+        .any(|o| matches!(o, Op::AddItem { .. } | Op::SetItem(_) | Op::AddStop { .. } | Op::SetStop { .. }));
+    let trip = trips::change(&st.pool, &st.secrets, owner, id, "you", batch).await?;
+    if photos {
+        // A new or changed plan may now have a place with its own photo.
+        crate::photos::fill_gaps_later(st, owner, id);
+    }
+    Ok(trip)
 }
 
 fn version(v: &Option<String>) -> Option<i64> {
@@ -674,6 +706,8 @@ pub struct PageQuery {
     item: Option<Uuid>,
     stay: Option<Uuid>,
     cover: Option<Uuid>,
+    /// A plan's photo picker.
+    photo: Option<Uuid>,
     share: Option<u8>,
     /// The title and dates sheet.
     head: Option<u8>,
@@ -713,9 +747,15 @@ pub async fn page(State(st): State<AppState>, user: WebUser, Path(id): Path<Uuid
     let owner = user.account.id;
     let l = load(&st, owner, id).await?;
     let sheet = match (q.item, q.stay, q.cover) {
-        (Some(i), _, _) => item_sheet(&l, i).map(Sheet::Item),
+        (Some(i), _, _) => item_sheet(&l, i).map(|s| Sheet::Item(Box::new(s))),
         (None, Some(s), _) => stay_sheet(&l, s).map(Sheet::Stay),
-        (None, None, Some(s)) => cover_sheet(&st, &l, s, None, 0).map(Sheet::Cover),
+        (None, None, Some(s)) => {
+            photo_sheet(&st, &l, Slot { item: false, id: s }, Offered::default()).map(Sheet::Photo)
+        }
+        _ if q.photo.is_some() => {
+            photo_sheet(&st, &l, Slot { item: true, id: q.photo.unwrap_or_default() }, Offered::default())
+                .map(Sheet::Photo)
+        }
         _ if q.share.is_some() => Some(Sheet::Share(share_sheet(&st, owner, id, None, &user.account.tz).await?)),
         _ if q.brief.is_some() => Some(Sheet::Brief(brief_sheet(&l))),
         _ if q.head.is_some() => Some(Sheet::Head(head_sheet(&l))),
@@ -1091,6 +1131,7 @@ async fn look_up(st: &AppState, owner: Uuid, words: &str) -> Option<Uuid> {
         hit.lon,
         &hit.osm_type,
         hit.osm_id,
+        &hit.wikidata,
     )
     .await
     .ok()
@@ -1555,7 +1596,7 @@ pub async fn item_page(
     }
     let l = load(&st, user.account.id, id).await?;
     let sheet = item_sheet(&l, iid).ok_or(Error::NotFound)?;
-    super::html(SheetPart { sheet: Some(Sheet::Item(sheet)) })
+    super::html(SheetPart { sheet: Some(Sheet::Item(Box::new(sheet))) })
 }
 
 fn field<'a>(form: &'a HashMap<String, String>, k: &str) -> &'a str {
@@ -1660,7 +1701,7 @@ pub async fn save_item(
             let mode = legs.last().map_or("train", |l| l.mode.as_str());
             s.legs.push(LegForm::blank(n, mode));
         }
-        Some(s.map(Sheet::Item))
+        Some(s.map(|s| Sheet::Item(Box::new(s))))
     } else {
         Some(None)
     };
@@ -1766,7 +1807,7 @@ fn field_owner(s: &str) -> Result<Owner, Error> {
 async fn sheet_for(st: &AppState, owner: Uuid, id: Uuid, who: Owner) -> Result<Option<Sheet>, Error> {
     let l = load(st, owner, id).await?;
     Ok(match who {
-        Owner::Item(i) => item_sheet(&l, i).map(Sheet::Item),
+        Owner::Item(i) => item_sheet(&l, i).map(|s| Sheet::Item(Box::new(s))),
         Owner::Stop(s) => stay_sheet(&l, s).map(Sheet::Stay),
         Owner::Trip => None,
     })
@@ -1913,6 +1954,7 @@ struct HitView {
     lon: String,
     osm_type: String,
     osm_id: i64,
+    wikidata: String,
 }
 
 #[derive(Deserialize)]
@@ -1956,6 +1998,7 @@ pub async fn search_places(
             lon: h.lon.to_string(),
             osm_type: h.osm_type,
             osm_id: h.osm_id,
+            wikidata: h.wikidata,
         })
         .collect();
     super::html(PlaceResults { trip: id, owner: q.owner, q: query, hits, target, swap })
@@ -1975,6 +2018,8 @@ pub struct ChooseForm {
     osm_type: String,
     #[serde(default)]
     osm_id: i64,
+    #[serde(default)]
+    wikidata: String,
 }
 
 /// Store a chosen place (once per OSM object and person) and attach it.
@@ -1997,40 +2042,19 @@ pub async fn choose_place(
         return Err(Error::bad("That place is not usable; search again."));
     }
     let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
-    let osm_type = clip(&f.osm_type, 16);
-    let existing: Option<Uuid> = if f.osm_id != 0 {
-        sqlx::query_scalar("SELECT id FROM places WHERE owner = $1 AND osm_type = $2 AND osm_id = $3")
-            .bind(owner)
-            .bind(&osm_type)
-            .bind(f.osm_id)
-            .fetch_optional(&st.pool)
-            .await?
-    } else {
-        None
-    };
-    let pid = match existing {
-        Some(p) => p,
-        None => {
-            let pid = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO places (id, owner, name, area, country, lat, lon, osm_type, osm_id, tz) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-            )
-            .bind(pid)
-            .bind(owner)
-            .bind(name)
-            .bind(clip(&f.area, 120))
-            .bind(clip(&f.country, 80))
-            .bind(f.lat)
-            .bind(f.lon)
-            .bind(&osm_type)
-            .bind(f.osm_id)
-            .bind(crate::geo::zone_at(f.lat, f.lon))
-            .execute(&st.pool)
-            .await?;
-            pid
-        }
-    };
+    let pid = crate::desk::run::remember_place(
+        &st.pool,
+        owner,
+        name,
+        &clip(&f.area, 120),
+        &clip(&f.country, 80),
+        f.lat,
+        f.lon,
+        &clip(&f.osm_type, 16),
+        f.osm_id,
+        f.wikidata.trim(),
+    )
+    .await?;
     if end {
         return set_end(&st, &headers, owner, id, Some(pid)).await;
     }
@@ -2099,79 +2123,132 @@ pub async fn set_zone(
     answer(&st, &headers, user.account.id, id, After { anchor: format!("stop-{sid}"), ..After::default() }).await
 }
 
-// ---------------------------------------------------------------- covers
+// ---------------------------------------------------------------- photos
 
-/// Look a photo up for a new stop, in the background: the page never waits
-/// on a photo site, and a failure leaves the stop's horizon in its color.
+/// Look a photo up for a new stop, in the background (the queue): the page
+/// never waits on a photo site, and a failure leaves the stop's horizon in
+/// its color.
 pub(crate) fn auto_cover(st: &AppState, owner: Uuid, trip: Uuid, stop: Uuid, name: &str) {
-    let Some(covers) = st.covers.clone() else { return };
-    let (pool, dir, name) = (st.pool.clone(), st.data_dir.clone(), name.to_string());
-    tokio::spawn(async move {
-        let Some(found) = covers.find(&name, 0).await else { return };
-        let stored = match covers.download(&found).await {
-            Ok(bytes) => crate::images::store(&pool, &dir, owner, bytes, &found.credit).await,
-            Err(e) => {
-                tracing::warn!(error = %e, "cover download failed");
-                return;
-            }
-        };
-        match stored {
-            Ok(img) => {
-                if let Err(e) = trips::set_cover(&pool, owner, trip, stop, Some(img)).await {
-                    tracing::warn!(error = %e, "cover not set");
-                    let _ = crate::images::collect(&pool, &dir, img).await;
-                }
-            }
-            Err(e) => tracing::warn!(error = %e, "cover not stored"),
-        }
+    let Some(photos) = &st.photos else { return };
+    if name.trim().is_empty() {
+        return;
+    }
+    photos.queue(crate::photos::Job {
+        owner,
+        trip,
+        slot: crate::photos::Slot::Stop(stop),
+        want: crate::photos::Want::Search(name.trim().to_string()),
+        need: crate::covers::Need::Banner,
+        then: crate::photos::Then::Fill,
     });
 }
 
-fn cover_sheet(st: &AppState, l: &Loaded, stop: Uuid, query: Option<String>, next: usize) -> Option<CoverSheet> {
-    let s = l.trip.stop(stop).filter(|s| !s.deleted)?;
-    let place = s.place.and_then(|p| l.places.get(&p)).map(|p| p.name.clone());
-    Some(CoverSheet {
+/// Candidates shown at once in the picker.
+const PICKS: usize = 6;
+
+/// A stop's banner or a plan: the picker's routes say which.
+#[derive(Clone, Copy)]
+struct Slot {
+    item: bool,
+    id: Uuid,
+}
+
+impl Slot {
+    fn of(&self) -> trips::PhotoOf {
+        if self.item { trips::PhotoOf::Item(self.id) } else { trips::PhotoOf::Stop(self.id) }
+    }
+    fn base(&self, trip: Uuid) -> String {
+        if self.item {
+            format!("/trips/{trip}/items/{}/photo", self.id)
+        } else {
+            format!("/trips/{trip}/stops/{}/cover", self.id)
+        }
+    }
+    fn need(&self) -> crate::covers::Need {
+        if self.item { crate::covers::Need::Plan } else { crate::covers::Need::Banner }
+    }
+    /// Its name, and what a first search looks for; None when it cannot
+    /// have a photo (gone, or a journey or note).
+    fn about(&self, l: &Loaded) -> Option<(String, String)> {
+        if self.item {
+            let i = l.trip.item(self.id).filter(|i| !i.deleted && matches!(i.kind, Kind::Activity | Kind::Meal))?;
+            let place = i.place.and_then(|p| l.places.get(&p)).map(|p| p.name.clone());
+            Some((i.title.clone(), place.unwrap_or_else(|| i.title.clone())))
+        } else {
+            let s = l.trip.stop(self.id).filter(|s| !s.deleted)?;
+            let place = s.place.and_then(|p| l.places.get(&p)).map(|p| p.name.clone());
+            Some((s.name.clone(), place.unwrap_or_else(|| s.name.clone())))
+        }
+    }
+}
+
+/// What a search offered, for the sheet.
+#[derive(Default)]
+struct Offered {
+    query: Option<String>,
+    page: usize,
+    picks: Vec<PickView>,
+    more: bool,
+    searched: bool,
+    busy: bool,
+}
+
+fn photo_sheet(st: &AppState, l: &Loaded, slot: Slot, o: Offered) -> Option<PhotoSheet> {
+    let (name, first) = slot.about(l)?;
+    Some(PhotoSheet {
         trip: l.trip.id,
-        stop,
-        stop_name: s.name.clone(),
-        cover: l.covers.get(&stop).map(tripview::CoverView::from),
-        query: query.unwrap_or_else(|| place.unwrap_or_else(|| s.name.clone())),
-        // With a photo already there, the first try is the next one along.
-        next: if next == 0 && l.covers.contains_key(&stop) { 1 } else { next },
-        search: st.covers.is_some(),
+        base: slot.base(l.trip.id),
+        item: slot.item,
+        id: slot.id,
+        name,
+        photo: l.covers.get(&slot.id).map(tripview::CoverView::from),
+        query: o.query.unwrap_or(first),
+        page: o.page,
+        picks: o.picks,
+        more: o.more,
+        searched: o.searched,
+        busy: o.busy,
+        search: st.photos.is_some(),
     })
+}
+
+async fn photo_page<const ITEM: bool>(st: AppState, user: WebUser, headers: HeaderMap, id: Uuid, oid: Uuid) -> Page {
+    if !is_htmx(&headers) {
+        let k = if ITEM { "photo" } else { "cover" };
+        return Ok(Redirect::to(&format!("/trips/{id}?{k}={oid}")).into_response());
+    }
+    let l = load(&st, user.account.id, id).await?;
+    let sheet = photo_sheet(&st, &l, Slot { item: ITEM, id: oid }, Offered::default()).ok_or(Error::NotFound)?;
+    super::html(SheetPart { sheet: Some(Sheet::Photo(sheet)) })
 }
 
 pub async fn cover_page(
     State(st): State<AppState>,
     user: WebUser,
     headers: HeaderMap,
-    Path((id, sid)): Path<(Uuid, Uuid)>,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
 ) -> Page {
-    if !is_htmx(&headers) {
-        return Ok(Redirect::to(&format!("/trips/{id}?cover={sid}")).into_response());
-    }
-    let l = load(&st, user.account.id, id).await?;
-    let sheet = cover_sheet(&st, &l, sid, None, 0).ok_or(Error::NotFound)?;
-    super::html(SheetPart { sheet: Some(Sheet::Cover(sheet)) })
+    photo_page::<false>(st, user, headers, id, oid).await
 }
 
-/// After a cover change: the sheet (still open, for another try) with the
-/// itinerary and head out of band; a redirect without script.
-async fn after_cover(
-    st: &AppState,
-    headers: &HeaderMap,
-    owner: Uuid,
-    id: Uuid,
-    sid: Uuid,
-    query: Option<String>,
-    next: usize,
+pub async fn item_photo_page(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
 ) -> Page {
+    photo_page::<true>(st, user, headers, id, oid).await
+}
+
+/// After a change or a search: the sheet (still open, for another try)
+/// with the itinerary and head out of band; a redirect without script.
+async fn after_photo(st: &AppState, headers: &HeaderMap, owner: Uuid, id: Uuid, slot: Slot, o: Offered) -> Page {
     if !is_htmx(headers) {
-        return Ok(Redirect::to(&format!("/trips/{id}#stop-{sid}")).into_response());
+        let anchor = if slot.item { format!("item-{}", slot.id) } else { format!("stop-{}", slot.id) };
+        return Ok(Redirect::to(&format!("/trips/{id}#{anchor}")).into_response());
     }
     let l = load(st, owner, id).await?;
-    let sheet = cover_sheet(st, &l, sid, query, next).map(Sheet::Cover);
+    let sheet = photo_sheet(st, &l, slot, o).map(Sheet::Photo);
     let mut out = render(SheetPart { sheet })?;
     let mut t = view(&l, None);
     t.tab = tab_of(headers, &l.trip);
@@ -2180,13 +2257,13 @@ async fn after_cover(
     Ok(Html(out).into_response())
 }
 
-async fn replace_cover(st: &AppState, owner: Uuid, id: Uuid, sid: Uuid, image: Option<Uuid>) -> Result<(), Error> {
-    match trips::set_cover(&st.pool, owner, id, sid, image).await {
-        Ok(Some(old)) => {
+async fn replace_photo(st: &AppState, owner: Uuid, id: Uuid, slot: Slot, image: Option<Uuid>) -> Result<(), Error> {
+    match trips::set_photo(&st.pool, owner, id, slot.of(), image, false).await {
+        Ok(trips::Photoed::Set(Some(old))) => {
             crate::images::collect(&st.pool, &st.data_dir, old).await?;
             Ok(())
         }
-        Ok(None) => Ok(()),
+        Ok(_) => Ok(()),
         Err(e) => {
             if let Some(img) = image {
                 crate::images::collect(&st.pool, &st.data_dir, img).await?;
@@ -2196,41 +2273,167 @@ async fn replace_cover(st: &AppState, owner: Uuid, id: Uuid, sid: Uuid, image: O
     }
 }
 
+/// The slot, if it is this person's and can have a photo.
+async fn slot_of(st: &AppState, owner: Uuid, id: Uuid, item: bool, oid: Uuid) -> Result<(Loaded, Slot), Error> {
+    let l = load_plain(st, owner, id).await?;
+    let slot = Slot { item, id: oid };
+    slot.about(&l).ok_or(Error::NotFound)?;
+    Ok((l, slot))
+}
+
 #[derive(Deserialize)]
-pub struct FindCover {
+pub struct FindPhoto {
     q: String,
     #[serde(default)]
-    skip: usize,
+    page: usize,
+}
+
+async fn find_photo<const ITEM: bool>(
+    st: AppState,
+    user: WebUser,
+    headers: HeaderMap,
+    id: Uuid,
+    oid: Uuid,
+    f: FindPhoto,
+) -> Page {
+    let owner = user.account.id;
+    let photos = st
+        .photos
+        .clone()
+        .ok_or_else(|| Error::bad("Looking up photos is turned off on this server; upload one instead."))?;
+    let (_, slot) = slot_of(&st, owner, id, ITEM, oid).await?;
+    let q: String = f.q.trim().chars().take(120).collect();
+    if q.is_empty() {
+        return Err(Error::bad("What should the photo show? A city, a sight, a landscape."));
+    }
+    let found = photos.covers.search(&q, slot.need()).await;
+    let total = found.found.len();
+    let from = (f.page * PICKS).min(total);
+    let picks = found
+        .found
+        .into_iter()
+        .skip(from)
+        .take(PICKS)
+        .map(|c| PickView { credit: credit_of(&c.credit), token: photos.previews.put(owner, c) })
+        .collect();
+    let o = Offered {
+        query: Some(q),
+        page: f.page,
+        picks,
+        more: from + PICKS < total,
+        searched: true,
+        busy: found.busy && total == 0,
+    };
+    after_photo(&st, &headers, owner, id, slot, o).await
 }
 
 pub async fn find_cover(
     State(st): State<AppState>,
     user: WebUser,
     headers: HeaderMap,
-    Path((id, sid)): Path<(Uuid, Uuid)>,
-    Form(f): Form<FindCover>,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<FindPhoto>,
+) -> Page {
+    find_photo::<false>(st, user, headers, id, oid, f).await
+}
+
+pub async fn find_item_photo(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<FindPhoto>,
+) -> Page {
+    find_photo::<true>(st, user, headers, id, oid, f).await
+}
+
+/// A candidate's credit line, as covers show theirs.
+fn credit_of(c: &crate::images::Credit) -> String {
+    let cover = trips::Cover {
+        image: Uuid::nil(),
+        accent: String::new(),
+        source: c.source.to_string(),
+        source_url: c.source_url.clone(),
+        author: c.author.clone(),
+        license: c.license.clone(),
+    };
+    tripview::CoverView::from(&cover).credit
+}
+
+#[derive(Deserialize)]
+pub struct PickPhoto {
+    pick: String,
+}
+
+async fn pick_photo<const ITEM: bool>(
+    st: AppState,
+    user: WebUser,
+    headers: HeaderMap,
+    id: Uuid,
+    oid: Uuid,
+    f: PickPhoto,
 ) -> Page {
     let owner = user.account.id;
-    let covers = st
-        .covers
-        .clone()
-        .ok_or_else(|| Error::bad("Looking up photos is turned off on this server; upload one instead."))?;
-    trips::owned(&st.pool, owner, id).await?.and_then(|t| t.stop(sid).cloned()).ok_or(Error::NotFound)?;
-    let q: String = f.q.trim().chars().take(120).collect();
-    if q.is_empty() {
-        return Err(Error::bad("What should the photo show? A city, a sight, a landscape."));
-    }
-    let found = covers
-        .find(&q, f.skip)
-        .await
-        .ok_or_else(|| Error::bad(format!("No photo found for {q}. Try a broader name.")))?;
-    let bytes = covers.download(&found).await.map_err(|e| {
-        tracing::warn!(error = %e, "cover download failed");
-        Error::bad("The photo could not be fetched; try Another one.")
+    let photos = st.photos.clone().ok_or(Error::NotFound)?;
+    let (_, slot) = slot_of(&st, owner, id, ITEM, oid).await?;
+    let p = photos.previews.get(owner, &f.pick).ok_or_else(|| Error::bad("That choice has expired; search again."))?;
+    let bytes = photos.covers.download(&p.found).await.map_err(|e| {
+        tracing::warn!(error = %e, "photo download failed");
+        Error::bad("The photo could not be fetched; pick another one.")
     })?;
-    let img = crate::images::store(&st.pool, &st.data_dir, owner, bytes, &found.credit).await.map_err(image_error)?;
-    replace_cover(&st, owner, id, sid, Some(img)).await?;
-    after_cover(&st, &headers, owner, id, sid, Some(q), f.skip + 1).await
+    let img = crate::images::store(&st.pool, &st.data_dir, owner, bytes, &p.found.credit).await.map_err(image_error)?;
+    replace_photo(&st, owner, id, slot, Some(img)).await?;
+    after_photo(&st, &headers, owner, id, slot, Offered::default()).await
+}
+
+pub async fn pick_cover(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<PickPhoto>,
+) -> Page {
+    pick_photo::<false>(st, user, headers, id, oid, f).await
+}
+
+pub async fn pick_item_photo(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<PickPhoto>,
+) -> Page {
+    pick_photo::<true>(st, user, headers, id, oid, f).await
+}
+
+/// A candidate's small copy: fetched from its image host once, decoded and
+/// encoded again here (never the host's bytes as they came), kept with the
+/// candidate.
+pub async fn photo_preview(
+    State(st): State<AppState>,
+    user: WebUser,
+    Path((_id, token)): Path<(Uuid, String)>,
+) -> Page {
+    let photos = st.photos.clone().ok_or(Error::NotFound)?;
+    let p = photos.previews.get(user.account.id, &token).ok_or(Error::NotFound)?;
+    let bytes = match p.thumb {
+        Some(b) => b,
+        None => {
+            let raw = photos.covers.download_thumb(&p.found).await.map_err(|e| {
+                tracing::info!(error = %e, "preview not fetched");
+                Error::NotFound
+            })?;
+            let small = tokio::task::spawn_blocking(move || crate::images::thumbnail(&raw, 400))
+                .await
+                .map_err(|e| Error::Internal(e.into()))?
+                .map_err(|_| Error::NotFound)?;
+            let small = std::sync::Arc::new(small);
+            photos.previews.set_thumb(&token, small.clone());
+            small
+        }
+    };
+    Ok(([(axum::http::header::CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, "private, max-age=600")], bytes.to_vec())
+        .into_response())
 }
 
 fn image_error(e: crate::images::ImageError) -> Error {
@@ -2244,15 +2447,16 @@ fn image_error(e: crate::images::ImageError) -> Error {
 
 /// Your own photo: re-encoded on the server, so its metadata (location,
 /// camera) is gone before it is stored.
-pub async fn upload_cover(
-    State(st): State<AppState>,
+async fn upload_photo<const ITEM: bool>(
+    st: AppState,
     user: WebUser,
     headers: HeaderMap,
-    Path((id, sid)): Path<(Uuid, Uuid)>,
+    id: Uuid,
+    oid: Uuid,
     mut form: axum::extract::Multipart,
 ) -> Page {
     let owner = user.account.id;
-    trips::owned(&st.pool, owner, id).await?.and_then(|t| t.stop(sid).cloned()).ok_or(Error::NotFound)?;
+    let (_, slot) = slot_of(&st, owner, id, ITEM, oid).await?;
     let mut bytes = None;
     while let Some(field) =
         form.next_field().await.map_err(|_| Error::bad("The upload did not arrive whole; try again."))?
@@ -2265,18 +2469,53 @@ pub async fn upload_cover(
     let bytes = bytes.filter(|b| !b.is_empty()).ok_or_else(|| Error::bad("Choose a photo first."))?;
     let credit = crate::images::Credit { source: "upload", ..Default::default() };
     let img = crate::images::store(&st.pool, &st.data_dir, owner, bytes, &credit).await.map_err(image_error)?;
-    replace_cover(&st, owner, id, sid, Some(img)).await?;
-    after_cover(&st, &headers, owner, id, sid, None, 0).await
+    replace_photo(&st, owner, id, slot, Some(img)).await?;
+    after_photo(&st, &headers, owner, id, slot, Offered::default()).await
+}
+
+pub async fn upload_cover(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    form: axum::extract::Multipart,
+) -> Page {
+    upload_photo::<false>(st, user, headers, id, oid, form).await
+}
+
+pub async fn upload_item_photo(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+    form: axum::extract::Multipart,
+) -> Page {
+    upload_photo::<true>(st, user, headers, id, oid, form).await
+}
+
+async fn remove_photo<const ITEM: bool>(st: AppState, user: WebUser, headers: HeaderMap, id: Uuid, oid: Uuid) -> Page {
+    let owner = user.account.id;
+    let (_, slot) = slot_of(&st, owner, id, ITEM, oid).await?;
+    replace_photo(&st, owner, id, slot, None).await?;
+    after_photo(&st, &headers, owner, id, slot, Offered::default()).await
 }
 
 pub async fn remove_cover(
     State(st): State<AppState>,
     user: WebUser,
     headers: HeaderMap,
-    Path((id, sid)): Path<(Uuid, Uuid)>,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
 ) -> Page {
-    replace_cover(&st, user.account.id, id, sid, None).await?;
-    after_cover(&st, &headers, user.account.id, id, sid, None, 0).await
+    remove_photo::<false>(st, user, headers, id, oid).await
+}
+
+pub async fn remove_item_photo(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, oid)): Path<(Uuid, Uuid)>,
+) -> Page {
+    remove_photo::<true>(st, user, headers, id, oid).await
 }
 
 /// A stored picture, to its owner only; immutable, so cached for good.

@@ -92,12 +92,14 @@ pub async fn image(
     Path((token, img, width)): Path<(String, Uuid, u32)>,
 ) -> Page {
     let r = gate(&st, addr, &token).await?;
-    let used: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM stops WHERE trip = $1 AND cover = $2 AND deleted_at IS NULL LIMIT 1")
-            .bind(r.trip)
-            .bind(img)
-            .fetch_optional(&st.pool)
-            .await?;
+    let used: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM stops WHERE trip = $1 AND cover = $2 AND deleted_at IS NULL \
+             UNION ALL SELECT id FROM items WHERE trip = $1 AND image = $2 AND deleted_at IS NULL LIMIT 1",
+    )
+    .bind(r.trip)
+    .bind(img)
+    .fetch_optional(&st.pool)
+    .await?;
     if used.is_none() || !crate::images::WIDTHS.contains(&width) {
         return Err(Error::NotFound);
     }

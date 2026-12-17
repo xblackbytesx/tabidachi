@@ -1,4 +1,5 @@
 {%- import "_icons.html" as icons -%}
+{%- import "_cover.html" as covers -%}
 <!doctype html>
 <html lang="en"{% block theme %}{% if let Some(n) = nav %}{% if let Some(t) = n.theme %} data-theme="{{ t }}"{% endif %}{% endif %}{% endblock %}>
 <head>
@@ -49,6 +50,7 @@
     <a class="nav-link" href="/settings" aria-current="{{ n.on("settings") }}">{% call icons::icon("settings") %}{% endcall %}You</a>
   </nav>
 </div>
+{% call covers::viewer() %}{% endcall %}
 </body>
 {%- else -%}
 <body>
@@ -56,6 +58,7 @@
   <div id="flash" aria-live="polite"></div>
 {% block bare %}{% endblock %}
 </main>
+{% call covers::viewer() %}{% endcall %}
 </body>
 {%- endif %}
 </html>

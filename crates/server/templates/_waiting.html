@@ -16,6 +16,18 @@
 <section id="desk-waiting" class="sheet-section desk-waiting"{% if oob %} hx-swap-oob="outerHTML"{% endif %}{% if w.is_empty() %} hidden{% endif %} aria-label="Waiting for you">
   {% if !w.is_empty() %}<h3>Waiting for you</h3>{% endif %}
   {% for p in w.iter() %}
+  {% if let Some(ph) = p.photo %}
+  <div class="waiting-proposal waiting-photo">
+    <img class="waiting-photo-image" src="/images/{{ ph.image }}/640" alt="" loading="lazy" decoding="async">
+    <div>
+      <p><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> found a new photo for {{ ph.name }}.</p>
+      <form class="button-row" method="post" action="/trips/{{ trip }}/picks/{{ p.id }}" hx-post="/trips/{{ trip }}/picks/{{ p.id }}" hx-target="#itinerary" hx-swap="outerHTML">
+        <button type="submit" name="choice" value="use" class="primary-button">{% call icons::icon("check") %}{% endcall %}Use it</button>
+        <button type="submit" name="choice" value="keep" class="quiet-button">Keep mine</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
   <div class="waiting-proposal">
     <p><span class="chip chip-idea">{% call icons::icon("sparkle") %}{% endcall %}{{ p.agent }}</span> proposes {% if p.open == 1 %}a change{% else %}{{ p.open }} changes{% endif %}: {{ p.summary }}.</p>
     <p class="meta">{% if p.open == 1 %}It shows{% else %}They show{% endif %} dashed
@@ -27,6 +39,7 @@
       <form method="post" action="/trips/{{ trip }}/proposals/{{ p.id }}/dismiss" hx-post="/trips/{{ trip }}/proposals/{{ p.id }}/dismiss" hx-target="#itinerary" hx-swap="outerHTML"><button type="submit" class="quiet-button">{% call icons::icon("close") %}{% endcall %}Dismiss</button></form>
     </div>
   </div>
+  {% endif %}
   {% endfor %}
 </section>
 {%- endmacro -%}

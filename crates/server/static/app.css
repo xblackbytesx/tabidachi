@@ -819,6 +819,32 @@
     background: var(--surface-raised);
   }
   .item-title { margin: 0; font-weight: var(--weight-bold); }
+  /* A plan's photo (Photos plan): a small square at the card's end in the
+     editor, larger where the trip is read (Preview, share, print). */
+  .item:has(.item-photo) { grid-template-columns: var(--time-col) var(--kind-col) minmax(0, 1fr) auto; }
+  .item-photo {
+    display: block;
+    margin: 0;
+    padding: 0;
+    inline-size: 3.5rem;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: none;
+    cursor: zoom-in;
+  }
+  .item-photo:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+  .item-photo img {
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: var(--radius-m);
+    background: var(--accent-tint);
+  }
+  .item-photo-large { inline-size: 6rem; }
+  @media (min-width: 48rem) {
+    .item-photo-large { inline-size: 9rem; }
+  }
   .item-body .meta { margin-block-start: var(--space-3xs); }
   .item-proposed .item-body {
     background: transparent;
@@ -1340,28 +1366,129 @@
   /* Over a photo the accent's ink is not reliable; the text color is. */
   .has-cover .eyebrow { color: var(--text); }
   .hero.has-cover { min-block-size: clamp(18rem, 40vw, 28rem); }
-  .cover-credit {
-    position: absolute;
-    inset-block-start: var(--space-2xs);
-    inset-inline-end: var(--space-s);
-    margin: 0;
-    max-inline-size: 60%;
-    padding: 0.1rem var(--space-2xs);
-    border-radius: var(--radius-round);
-    background: color-mix(in oklab, var(--canvas) 72%, transparent);
-    color: var(--text-muted);
-    font-size: var(--step--1);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .cover-credit a { color: inherit; }
   .trip-card-cover { isolation: isolate; overflow: hidden; }
   .trip-card-cover > .cover { z-index: 0; }
   /* In flow here, so the sheet's grid gives the preview its full height. */
   .cover-preview { position: relative; margin: 0; border-radius: var(--radius-m); overflow: hidden; }
   .cover-preview > .cover { position: static; display: block; aspect-ratio: 16 / 9; block-size: auto; }
-  .cover-preview > .cover-credit { inset-block: auto var(--space-2xs); inset-inline-start: var(--space-2xs); }
+  .cover-preview-plan > .cover { aspect-ratio: 4 / 3; }
+  /* A banner or hero with a photo opens it in the viewer: a click on its
+     empty parts (app.js), or this button behind the text for keyboards. */
+  .has-cover[data-view] { cursor: zoom-in; }
+  .has-cover[data-view] :is(a, button, form, input, select, textarea, label, summary) { cursor: auto; }
+  .banner-view {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: zoom-in;
+  }
+  .banner-view:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: -3px; }
+
+  /* The photo viewer: a native dialog over a dark backdrop, the picture as
+     large as fits, its name below, the credit behind (i). */
+  .photo-viewer {
+    inline-size: 100vw;
+    block-size: 100dvh;
+    max-inline-size: none;
+    max-block-size: none;
+    margin: 0;
+    padding: var(--space-l) var(--space-s);
+    border: 0;
+    background: transparent;
+    color: #f4f1ea;
+    overscroll-behavior: contain;
+  }
+  .photo-viewer[open] { display: grid; place-items: center; }
+  .photo-viewer::backdrop { background: rgb(8 8 10 / 0.96); }
+  .photo-viewer-figure {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2xs);
+    margin: 0;
+    max-inline-size: 100%;
+    max-block-size: 100%;
+  }
+  .photo-viewer-image {
+    display: block;
+    max-inline-size: min(100%, 1920px);
+    max-block-size: calc(100dvh - 7rem);
+    inline-size: auto;
+    block-size: auto;
+    border-radius: var(--radius-m);
+    object-fit: contain;
+  }
+  .photo-viewer-caption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: var(--space-3xs) var(--space-xs);
+    max-inline-size: 48rem;
+    font-size: var(--step--1);
+    text-align: center;
+  }
+  .photo-viewer-label { font-weight: var(--weight-bold); }
+  .photo-viewer-count { opacity: 0.7; font-variant-numeric: tabular-nums; }
+  .photo-viewer-credit { flex-basis: 100%; opacity: 0.8; overflow-wrap: anywhere; }
+  .photo-viewer-credit[hidden] { display: none; }
+  .photo-viewer-credit-text { margin-inline-end: var(--space-3xs); }
+  .photo-viewer-source { color: inherit; }
+  .photo-viewer-source[hidden] { display: none; }
+  .photo-viewer .icon-button { color: inherit; background: rgb(255 255 255 / 0.1); }
+  .photo-viewer .icon-button:hover { background: rgb(255 255 255 / 0.2); }
+  .photo-viewer-info[aria-expanded="true"] { background: rgb(255 255 255 / 0.28); }
+  .photo-viewer-tools {
+    position: fixed;
+    inset-block-start: var(--space-s);
+    inset-inline-end: var(--space-s);
+    display: flex;
+    gap: var(--space-2xs);
+  }
+  .photo-viewer-nav {
+    position: fixed;
+    inset-block-start: 50%;
+    translate: 0 -50%;
+  }
+  .photo-viewer-prev { inset-inline-start: var(--space-s); }
+  .photo-viewer-next { inset-inline-end: var(--space-s); }
+  .photo-viewer-nav[hidden], .photo-viewer-info[hidden] { display: none; }
+  @media (max-width: 40rem) {
+    /* Phones swipe; the arrows sit low, out of the picture. */
+    .photo-viewer-nav { inset-block: auto var(--space-s); translate: none; }
+  }
+  .plan-photo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-block-end: var(--space-s); }
+  .plan-photo-figure { position: relative; margin: 0; inline-size: 6rem; border-radius: var(--radius-m); overflow: hidden; }
+  .plan-photo-figure > .cover { position: static; display: block; aspect-ratio: 1; block-size: auto; }
+  .photo-picks { margin-block-start: var(--space-s); }
+  .photo-pick-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-xs);
+    margin: var(--space-2xs) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .photo-pick {
+    display: block;
+    inline-size: 100%;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: var(--radius-m);
+    background: var(--accent-tint);
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .photo-pick:hover, .photo-pick:focus-visible { border-color: var(--accent-ink); }
+  .photo-pick img { display: block; inline-size: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+  @media (min-width: 36rem) {
+    .photo-pick-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  .waiting-photo { display: flex; gap: var(--space-s); align-items: flex-start; }
+  .waiting-photo-image { inline-size: 5rem; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-m); flex: none; }
   /* Static maps: a picture with its credit; markers match .item-pin. */
   .map { position: relative; margin: 0; }
   .map img {
@@ -1866,13 +1993,14 @@
     .days { display: block; }
     .day { break-inside: avoid; margin-block-end: var(--space-s); box-shadow: none; }
     .item { break-inside: avoid; }
+    .item-photo img { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .photo-viewer, .banner-view { display: none !important; }
     .item[draggable] { cursor: auto; }
     /* Days run the full page width on paper; their maps stay map-sized. */
     .map { break-inside: avoid; }
     .day-map { max-inline-size: 30rem; }
 
     a { color: inherit; text-decoration: none; }
-    .cover-credit { background: none; }
   }
 }
 

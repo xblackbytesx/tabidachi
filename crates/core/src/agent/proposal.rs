@@ -400,6 +400,33 @@ pub struct Answer {
     /// A draft's wanted ideas it did not place, with why (milestone 7).
     #[serde(default)]
     pub left_out: Vec<LeftOut>,
+    /// Photos to look for (Photos plan): what each should show.
+    #[serde(default)]
+    pub photos: Vec<PhotoAsk>,
+}
+
+/// A photo an agent asks the server to find: for a stop's banner or a
+/// plan, the words to search for. The server searches; an agent never gives
+/// a picture's address.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhotoAsk {
+    /// A stop (s1) or plan (d3i2) handle.
+    #[serde(rename = "for")]
+    pub target: String,
+    /// What the photo should show: "Hallstatt village from the lake".
+    pub query: String,
+}
+
+/// At most this many photo asks per answer are kept.
+pub const PHOTO_ASKS: usize = 30;
+
+impl PhotoAsk {
+    /// The words, one line, bounded; None when there is nothing to search.
+    pub fn words(&self) -> Option<String> {
+        let q: String = one_line(&self.query).chars().take(120).collect();
+        (!q.is_empty()).then_some(q)
+    }
 }
 
 pub const FENCE: &str = "```tabidachi";

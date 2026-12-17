@@ -70,8 +70,8 @@
 
   {% for s in t.stops %}
   <section class="stop" id="stop-{{ s.id }}" data-accent="{{ s.accent }}" aria-labelledby="stop-title-{{ s.id }}">
-    <header class="stop-banner{% if s.cover.is_some() %} has-cover{% endif %}">
-      {% if let Some(c) = s.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
+    <header class="stop-banner{% if s.cover.is_some() %} has-cover{% endif %}"{% if let Some(c) = s.cover %}{% call covers::view(c, s.name) %}{% endcall %}{% endif %}>
+      {% if let Some(c) = s.cover %}{% call covers::cover(c, "(min-width: 72rem) 70rem, 100vw") %}{% endcall %}<button type="button" class="banner-view" data-view-open aria-label="View the photo of {{ s.name }}"></button>{% else %}<div class="horizon" aria-hidden="true"></div>{% endif %}
       <div class="stop-banner-text">
         <p class="eyebrow">Stop {{ s.number }} · {{ s.dates }}</p>
         <h2 id="stop-title-{{ s.id }}">{{ s.name }}</h2>

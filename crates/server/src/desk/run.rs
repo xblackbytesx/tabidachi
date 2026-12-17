@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tabidachi_core::agent::context::{self, Context, Input};
 use tabidachi_core::agent::prompt::{self, Facts, Tools};
-use tabidachi_core::agent::proposal::{self, Answer, Change, Choice, IdeaDraft, LeftOut, PlaceHint};
+use tabidachi_core::agent::proposal::{self, Answer, Change, Choice, IdeaDraft, LeftOut, PhotoAsk, PlaceHint};
 use tabidachi_core::agent::tripwire::Tripwire;
 use tabidachi_core::agent::{Focus, IdeaBrief, IdeaKind, PlaceBrief, Private};
 use tabidachi_core::ops::Env;
@@ -504,6 +504,10 @@ async fn scene(job: &Job) -> Result<Scene, String> {
     let idea_places: Vec<Uuid> = ideas.iter().filter_map(|i| i.place).filter(|p| !places.contains_key(p)).collect();
     places.extend(places_by_id(&st.pool, &idea_places).await.map_err(db)?);
     let traveler = agents::traveler::load(&st.pool, job.user).await.map_err(db)?;
+    let photos: Option<std::collections::HashSet<Uuid>> = match st.photos {
+        Some(_) => Some(crate::trips::covers(&st.pool, job.trip).await.map_err(db)?.into_keys().collect()),
+        None => None,
+    };
     let ctx = context::build(&Input {
         trip: &trip,
         places: &places,
@@ -512,6 +516,7 @@ async fn scene(job: &Job) -> Result<Scene, String> {
         traveler: &traveler,
         focus: job.focus,
         classes: &job.agent.classes,
+        photos: photos.as_ref(),
     });
     let tripwire = Tripwire::new(&private);
     Ok(Scene { trip, places, ctx, tripwire, found: HashMap::new() })
@@ -653,6 +658,7 @@ async fn go(job: &Job, live: &Arc<watch::Sender<Live>>, remote: &SharedRemote, r
 #[derive(Default)]
 struct Tally {
     ideas: usize,
+    photos: usize,
     changes: usize,
     change_calls: usize,
     question: Option<Question>,
@@ -685,6 +691,7 @@ fn tools_for(job: &Job) -> Tools {
         guide: s.wikivoyage.is_some(),
         search: job.agent.web && s.searxng.is_some(),
         read_page: job.agent.web,
+        photos: job.st.photos.is_some(),
     }
 }
 
@@ -920,6 +927,19 @@ async fn call_tool(
                 .collect();
             take_changes(job, live, scene, tally, &summary, list, unread, &left_out).await
         }
+        "propose_photos" => {
+            let asks: Vec<PhotoAsk> = args
+                .get("photos")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|x| serde_json::from_value(x.clone()).ok())
+                .collect();
+            if asks.is_empty() {
+                return "Error: send {\"photos\": [{\"for\": \"s1\", \"query\": \"...\"}]}.".into();
+            }
+            take_photos(job, scene, tally, &asks).await
+        }
         "ask_choice" => {
             if tally.question.is_some() {
                 return "Error: one question per ask.".into();
@@ -979,10 +999,10 @@ async fn place_for(
     hint: &PlaceHint,
     near: Option<(f64, f64)>,
 ) -> Option<Uuid> {
-    let (name, area, country, lat, lon, osm_type, osm_id) = match hint {
+    let (name, area, country, lat, lon, osm_type, osm_id, wikidata) = match hint {
         PlaceHint::Osm { osm_type, osm_id } => {
             let f = scene.found.get(&format!("{osm_type}/{osm_id}"))?;
-            (f.name.clone(), f.area.clone(), String::new(), f.lat, f.lon, f.osm_type.clone(), f.osm_id)
+            (f.name.clone(), f.area.clone(), String::new(), f.lat, f.lon, f.osm_type.clone(), f.osm_id, String::new())
         }
         PlaceHint::Name { name } => {
             let geo = st.geo.as_ref()?;
@@ -993,10 +1013,10 @@ async fn place_for(
             {
                 return None;
             }
-            (hit.name, hit.area, hit.country, hit.lat, hit.lon, hit.osm_type, hit.osm_id)
+            (hit.name, hit.area, hit.country, hit.lat, hit.lon, hit.osm_type, hit.osm_id, hit.wikidata)
         }
     };
-    remember_place(&st.pool, user, &name, &area, &country, lat, lon, &osm_type, osm_id).await.ok()
+    remember_place(&st.pool, user, &name, &area, &country, lat, lon, &osm_type, osm_id, &wikidata).await.ok()
 }
 
 /// Every point the trip is known to touch: the start, the end, the fixed
@@ -1047,6 +1067,7 @@ async fn trip_place_for(st: &AppState, user: Uuid, scene: &Scene, hint: &PlaceHi
                 hit.lon,
                 &hit.osm_type,
                 hit.osm_id,
+                &hit.wikidata,
             )
             .await
             .ok();
@@ -1074,9 +1095,20 @@ async fn stop_place_for(
         route_at.iter().map(|p| tools::distance(*p, (h.lat, h.lon))).fold(f64::INFINITY, f64::min)
     };
     let hit = hits.into_iter().min_by(|a, b| gap(a).total_cmp(&gap(b)))?;
-    remember_place(&st.pool, user, &hit.name, &hit.area, &hit.country, hit.lat, hit.lon, &hit.osm_type, hit.osm_id)
-        .await
-        .ok()
+    remember_place(
+        &st.pool,
+        user,
+        &hit.name,
+        &hit.area,
+        &hit.country,
+        hit.lat,
+        hit.lon,
+        &hit.osm_type,
+        hit.osm_id,
+        &hit.wikidata,
+    )
+    .await
+    .ok()
 }
 
 /// New stops take their place's time zone.
@@ -1121,7 +1153,9 @@ pub async fn remember_place(
     lon: f64,
     osm_type: &str,
     osm_id: i64,
+    wikidata: &str,
 ) -> Result<Uuid, sqlx::Error> {
+    let wikidata = if crate::covers::is_qid(wikidata) { wikidata } else { "" };
     if osm_id != 0
         && let Some(p) =
             sqlx::query_scalar::<_, Uuid>("SELECT id FROM places WHERE owner = $1 AND osm_type = $2 AND osm_id = $3")
@@ -1131,13 +1165,21 @@ pub async fn remember_place(
                 .fetch_optional(pool)
                 .await?
     {
+        // A place kept before Wikidata ids were asked for learns its own.
+        if !wikidata.is_empty() {
+            sqlx::query("UPDATE places SET wikidata = $2 WHERE id = $1 AND wikidata = ''")
+                .bind(p)
+                .bind(wikidata)
+                .execute(pool)
+                .await?;
+        }
         return Ok(p);
     }
     let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO places (id, owner, name, area, country, lat, lon, osm_type, osm_id, tz) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING",
+        "INSERT INTO places (id, owner, name, area, country, lat, lon, osm_type, osm_id, tz, wikidata) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING",
     )
     .bind(id)
     .bind(owner)
@@ -1149,6 +1191,7 @@ pub async fn remember_place(
     .bind(clip(osm_type, 16))
     .bind(osm_id)
     .bind(crate::geo::zone_at(lat, lon))
+    .bind(wikidata)
     .execute(pool)
     .await?;
     Ok(id)
@@ -1156,6 +1199,66 @@ pub async fn remember_place(
 
 fn texts_of_idea(d: &IdeaDraft) -> Value {
     json!([d.title, d.why, d.notes, d.place])
+}
+
+/// An agent's photo asks: the server searches (the queue), for stops and
+/// for activities and meals. One without a photo gets the find; one with a
+/// photo has it offered (Photos plan, choice 1). The words pass the
+/// tripwire like everything else an agent writes.
+async fn take_photos(job: &Job, scene: &Scene, tally: &mut Tally, asks: &[PhotoAsk]) -> String {
+    use crate::photos::{Slot, Then, Want};
+    use tabidachi_core::agent::handles::Node;
+    use tabidachi_core::trip::Kind as ItemKind;
+    let Some(photos) = &job.st.photos else {
+        return "Not looked for: this server does not look photos up.".into();
+    };
+    let have: std::collections::HashSet<Uuid> =
+        crate::trips::covers(&job.st.pool, job.trip).await.map(|c| c.into_keys().collect()).unwrap_or_default();
+    let mut bad = Vec::new();
+    let mut queued = 0;
+    for (n, a) in asks.iter().take(proposal::PHOTO_ASKS).enumerate() {
+        let Some(words) = a.words() else {
+            bad.push(format!("photo {}: no words to search for", n + 1));
+            continue;
+        };
+        if let Some(c) = scene.tripwire.check(&json!([words])) {
+            bad.push(format!("photo {}: holds a private value ({})", n + 1, c.label().to_lowercase()));
+            continue;
+        }
+        let handle = a.target.trim();
+        let (slot, need) = if let Some(s) = scene.ctx.handles.get(handle, Node::Stop) {
+            (Slot::Stop(s), crate::covers::Need::Banner)
+        } else if let Some(i) = scene.ctx.handles.get(handle, Node::Item)
+            && scene.trip.item(i).is_some_and(|i| matches!(i.kind, ItemKind::Activity | ItemKind::Meal))
+        {
+            (Slot::Item(i), crate::covers::Need::Plan)
+        } else {
+            bad.push(format!("photo {}: {handle} is not a stop or an activity or meal plan", n + 1));
+            continue;
+        };
+        let then = if have.contains(&match slot {
+            Slot::Stop(id) | Slot::Item(id) | Slot::Idea(id) => id,
+        }) {
+            Then::Offer { run: Some(job.run) }
+        } else {
+            Then::Fill
+        };
+        photos.queue(crate::photos::Job {
+            owner: job.user,
+            trip: job.trip,
+            slot,
+            want: Want::Search(words),
+            need,
+            then,
+        });
+        queued += 1;
+    }
+    tally.photos += queued;
+    let mut out = format!("{queued} photo lookup{} queued.", if queued == 1 { "" } else { "s" });
+    if !bad.is_empty() {
+        out.push_str(&format!(" Not looked for: {}.", bad.join("; ")));
+    }
+    out
 }
 
 async fn take_ideas(
@@ -1462,6 +1565,12 @@ async fn hermes_loop(
                 reasons.push(r);
             }
         }
+        if !answer.photos.is_empty() {
+            let r = take_photos(job, scene, tally, &answer.photos).await;
+            if r.contains("Not looked for") {
+                reasons.push(r);
+            }
+        }
         if !answer.changes.is_empty() {
             tally.change_calls += 1;
             let list = answer.changes.iter().cloned().enumerate().collect();
@@ -1563,6 +1672,9 @@ pub async fn accept(
             Err(ChangeError::Refused(r)) => no.push((n, r)),
             Err(e) => return Err(e),
         }
+    }
+    if !ok.is_empty() {
+        crate::photos::fill_gaps_later(st, user, trip);
     }
     Ok((ok, no))
 }

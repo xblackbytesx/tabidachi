@@ -97,6 +97,7 @@ pub fn routes() -> Router<AppState> {
         .route("/trips/{id}/ideas/{idea}/restore", post(desk::restore))
         .route("/trips/{id}/proposals/{pid}/accept", post(desk::accept))
         .route("/trips/{id}/proposals/{pid}/dismiss", post(desk::dismiss_proposal))
+        .route("/trips/{id}/picks/{pid}", post(desk::decide_pick))
         .route("/trips/{id}/v1-options", post(desk::v1_options))
         .route("/trips/{id}/head", get(trip::head_page).post(trip::save_head))
         .route("/trips/{id}/stops", post(trip::add_stop))
@@ -128,7 +129,17 @@ pub fn routes() -> Router<AppState> {
             "/trips/{id}/stops/{sid}/cover/upload",
             post(trip::upload_cover).layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 64 * 1024)),
         )
+        .route("/trips/{id}/stops/{sid}/cover/pick", post(trip::pick_cover))
         .route("/trips/{id}/stops/{sid}/cover/remove", post(trip::remove_cover))
+        .route("/trips/{id}/items/{iid}/photo", get(trip::item_photo_page))
+        .route("/trips/{id}/items/{iid}/photo/find", post(trip::find_item_photo))
+        .route("/trips/{id}/items/{iid}/photo/pick", post(trip::pick_item_photo))
+        .route(
+            "/trips/{id}/items/{iid}/photo/upload",
+            post(trip::upload_item_photo).layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 64 * 1024)),
+        )
+        .route("/trips/{id}/items/{iid}/photo/remove", post(trip::remove_item_photo))
+        .route("/trips/{id}/photos/{token}", get(trip::photo_preview))
         .route("/images/{img}/{width}", get(trip::image))
         .route("/trips/{id}/maps/{what}/{oid}", get(trip::map))
         .route("/trips/{id}/private", post(trip::add_private))

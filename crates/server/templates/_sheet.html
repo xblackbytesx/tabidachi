@@ -30,6 +30,12 @@
       <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
     </div>
   </header>
+  {% if s.photo_ok %}
+  <div class="plan-photo">
+    {% if let Some(c) = s.photo %}<figure class="plan-photo-figure">{% call covers::cover(c, "12rem") %}{% endcall %}</figure>{% endif %}
+    <a class="quiet-button" href="/trips/{{ s.trip }}?photo={{ s.id }}" hx-get="/trips/{{ s.trip }}/items/{{ s.id }}/photo" hx-target="#sheet" hx-push-url="false">{% call icons::icon("image") %}{% endcall %}{% if s.photo.is_some() %}Change the photo{% else %}Add a photo{% endif %}</a>
+  </div>
+  {% endif %}
   <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/items/{{ s.id }}" hx-post="/trips/{{ s.trip }}/items/{{ s.id }}" hx-target="#itinerary" hx-swap="outerHTML">
     <input type="hidden" name="v" value="{{ s.version }}">
     <label class="field">What
@@ -174,32 +180,54 @@
     <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove the stay</button>
   </form>
   {% endif %}
-{%- when Sheet::Cover with (s) -%}
+{%- when Sheet::Photo with (s) -%}
   <header class="sheet-head">
-    <h2 id="sheet-title">A photo for {{ s.stop_name }}</h2>
+    {% if s.item %}<a class="icon-button" href="/trips/{{ s.trip }}?item={{ s.id }}" hx-get="/trips/{{ s.trip }}/items/{{ s.id }}" hx-target="#sheet" hx-push-url="false" aria-label="Back to the plan" title="Back to the plan">{% call icons::icon("back") %}{% endcall %}</a>{% endif %}
+    <h2 id="sheet-title">A photo for {{ s.name }}</h2>
     <a class="icon-button" href="/trips/{{ s.trip }}" data-close-sheet aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</a>
   </header>
-  {% if let Some(c) = s.cover %}
-  <figure class="cover-preview">{% call covers::cover(c, "26rem") %}{% endcall %}</figure>
+  {% if let Some(c) = s.photo %}
+  <figure class="cover-preview{% if s.item %} cover-preview-plan{% endif %}">{% call covers::cover(c, "26rem") %}{% endcall %}</figure>
+  {% else if s.item %}
+  <p class="hint">No photo yet: the plan shows without one.</p>
   {% else %}
   <p class="hint">No photo yet: the banner shows the stop's horizon in its color.</p>
   {% endif %}
   {% if s.search %}
   <section class="sheet-section" aria-labelledby="find-title">
     <h3 id="find-title">Find one</h3>
-    <form class="stacked-form" method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/find" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/find" hx-target="#sheet" hx-disabled-elt="find button">
-      <input type="hidden" name="skip" value="{{ s.next }}">
-      <label class="field">Showing
-        <span class="hint">Searches free photo libraries for this name only; nothing else about the trip leaves the server.</span>
+    <form class="stacked-form" method="post" action="{{ s.base }}/find" hx-post="{{ s.base }}/find" hx-target="#sheet" hx-disabled-elt="find button">
+      <label class="field">Search
+        <span class="hint">Searches free photo libraries for these words only; nothing else about the trip leaves the server.</span>
         <input name="q" value="{{ s.query }}" maxlength="120" required>
       </label>
-      <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("image") %}{% endcall %}{% if s.next == 0 %}Find a photo{% else %}Another one{% endif %}</button></div>
+      <div class="button-row"><button type="submit" class="primary-button">{% call icons::icon("image") %}{% endcall %}Find photos</button></div>
     </form>
+    {% if !s.picks.is_empty() %}
+    <form class="photo-picks" method="post" action="{{ s.base }}/pick" hx-post="{{ s.base }}/pick" hx-target="#sheet" hx-disabled-elt="find button">
+      <p class="hint">Choose one:</p>
+      <ul class="photo-pick-list">
+        {% for p in s.picks %}
+        <li><button type="submit" class="photo-pick" name="pick" value="{{ p.token }}" aria-label="Use this photo{% if !p.credit.is_empty() %} ({{ p.credit }}){% endif %}"><img src="/trips/{{ s.trip }}/photos/{{ p.token }}" alt="" loading="lazy" decoding="async"></button></li>
+        {% endfor %}
+      </ul>
+    </form>
+    {% if s.more %}
+    <form method="post" action="{{ s.base }}/find" hx-post="{{ s.base }}/find" hx-target="#sheet" hx-disabled-elt="find button">
+      <input type="hidden" name="q" value="{{ s.query }}"><input type="hidden" name="page" value="{{ s.page + 1 }}">
+      <div class="button-row"><button type="submit" class="quiet-button">More photos</button></div>
+    </form>
+    {% endif %}
+    {% else if s.busy %}
+    <p class="hint" role="status">The photo libraries asked us to slow down; try again in a minute.</p>
+    {% else if s.searched %}
+    <p class="hint" role="status">{% if s.page == 0 %}No photo found for {{ s.query }}. Try a broader name.{% else %}No more photos for {{ s.query }}.{% endif %}</p>
+    {% endif %}
   </section>
   {% endif %}
   <section class="sheet-section" aria-labelledby="upload-title">
     <h3 id="upload-title">Use your own</h3>
-    <form class="stacked-form" method="post" enctype="multipart/form-data" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/upload" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/upload" hx-encoding="multipart/form-data" hx-target="#sheet" hx-disabled-elt="find button">
+    <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ s.base }}/upload" hx-post="{{ s.base }}/upload" hx-encoding="multipart/form-data" hx-target="#sheet" hx-disabled-elt="find button">
       <label class="field">Photo
         <span class="hint">JPEG, PNG or WebP up to 15 MB. Its location and camera details are removed before it is stored.</span>
         <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>
@@ -207,8 +235,8 @@
       <div class="button-row"><button type="submit" class="primary-button">Upload</button></div>
     </form>
   </section>
-  {% if s.cover.is_some() %}
-  <form method="post" action="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/remove" hx-post="/trips/{{ s.trip }}/stops/{{ s.stop }}/cover/remove" hx-target="#sheet">
+  {% if s.photo.is_some() %}
+  <form method="post" action="{{ s.base }}/remove" hx-post="{{ s.base }}/remove" hx-target="#sheet">
     <button type="submit" class="danger-button">{% call icons::icon("trash") %}{% endcall %}Remove the photo</button>
   </form>
   {% endif %}

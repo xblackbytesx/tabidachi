@@ -137,6 +137,8 @@ pub struct Row {
     pub pin: Option<u16>,
     /// Where it is, for the map.
     pub at: Option<(f64, f64)>,
+    /// The plan's photo (Photos plan).
+    pub photo: Option<CoverView>,
 }
 
 /// A static map on the page: its picture's address carries `key`, so the
@@ -383,6 +385,7 @@ fn item_row(i: &Item, private: &[&Masked], places: &HashMap<Uuid, PlaceRow>, val
         optional: i.optional,
         pin: None,
         at: i.place.and_then(|p| places.get(&p)).map(|p| (p.lat, p.lon)),
+        photo: None,
     }
 }
 
@@ -400,6 +403,7 @@ fn derived(title: String, time: Option<Time>, meta: String) -> Row {
         optional: false,
         pin: None,
         at: None,
+        photo: None,
     }
 }
 
@@ -480,7 +484,9 @@ fn day_view(x: &Inputs, d: &Day, check_in: Option<&Stop>, check_out: Option<&Sto
         .into_iter()
         .map(|i| {
             let mine: Vec<&Masked> = x.private.iter().filter(|p| p.owner_id == i.id).collect();
-            (i.start, item_row(i, &mine, x.places, x.surface.values_in_chips))
+            let mut r = item_row(i, &mine, x.places, x.surface.values_in_chips);
+            r.photo = x.covers.get(&i.id).map(|c| CoverView::at(c, &x.surface.images));
+            (i.start, r)
         })
         .collect();
     if let Some(s) = check_out

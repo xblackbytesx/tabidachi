@@ -42,8 +42,13 @@ async fn main() -> Result<()> {
                     Some(u) => Some(std::sync::Arc::new(tabidachi_server::maps::Maps::new(u, &cfg.data_dir)?)),
                     None => None,
                 },
-                covers: if cfg.cover_search {
-                    Some(std::sync::Arc::new(tabidachi_server::covers::Covers::new(cfg.pexels_key.clone())?))
+                photos: if cfg.cover_search {
+                    Some(tabidachi_server::photos::Photos::start(
+                        pool.clone(),
+                        cfg.data_dir.clone(),
+                        std::sync::Arc::new(tabidachi_server::covers::Covers::new(cfg.pexels_key.clone())?),
+                        std::time::Duration::from_secs(1),
+                    ))
                 } else {
                     None
                 },

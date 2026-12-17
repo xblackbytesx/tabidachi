@@ -40,7 +40,7 @@ pub async fn insert(
     .bind(&idea.group)
     .execute(&st.pool)
     .await?;
-    photo(st, trip, id, idea.kind, &photo_query(&st.pool, trip, idea).await);
+    photo(st, trip, id, idea.kind, &photo_query(&st.pool, trip, idea).await).await;
     Ok(id)
 }
 
@@ -66,41 +66,28 @@ async fn photo_query(pool: &PgPool, trip: Uuid, idea: &Idea) -> String {
     }
 }
 
-/// A photo for an idea, the way stops get theirs: never hotlinked, stored
-/// and served from here. Sights, activities and day trips only; a meal's
-/// name rarely finds the right picture.
-fn photo(st: &AppState, trip: Uuid, idea: Uuid, kind: IdeaKind, title: &str) {
-    let Some(covers) = st.covers.clone() else { return };
+/// A photo for an idea, the way stops get theirs (the photo queue): never
+/// hotlinked, stored and served from here. Sights, activities and day
+/// trips only; a meal's name rarely finds the right picture.
+async fn photo(st: &AppState, trip: Uuid, idea: Uuid, kind: IdeaKind, query: &str) {
+    let Some(photos) = &st.photos else { return };
     if !matches!(kind, IdeaKind::Sight | IdeaKind::Activity | IdeaKind::DayTrip) {
         return;
     }
-    let (pool, dir, q) = (st.pool.clone(), st.data_dir.clone(), title.to_string());
-    tokio::spawn(async move {
-        let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner FROM trips WHERE id = $1")
-            .bind(trip)
-            .fetch_optional(&pool)
-            .await
-            .ok()
-            .flatten();
-        let Some(owner) = owner else { return };
-        let Some(found) = covers.find(&q, 0).await else { return };
-        let bytes = match covers.download(&found).await {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::info!(error = %e, "idea photo download");
-                return;
-            }
-        };
-        match crate::images::store(&pool, &dir, owner, bytes, &found.credit).await {
-            Ok(img) => {
-                let r =
-                    sqlx::query("UPDATE ideas SET image = $2 WHERE id = $1").bind(idea).bind(img).execute(&pool).await;
-                if r.map(|r| r.rows_affected()).unwrap_or(0) == 0 {
-                    let _ = crate::images::collect(&pool, &dir, img).await;
-                }
-            }
-            Err(e) => tracing::info!(error = %e, "idea photo not stored"),
-        }
+    let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner FROM trips WHERE id = $1")
+        .bind(trip)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten();
+    let Some(owner) = owner else { return };
+    photos.queue(crate::photos::Job {
+        owner,
+        trip,
+        slot: crate::photos::Slot::Idea(idea),
+        want: crate::photos::Want::Search(query.to_string()),
+        need: crate::covers::Need::Plan,
+        then: crate::photos::Then::Fill,
     });
 }
 
@@ -309,7 +296,21 @@ pub async fn place(
         .bind(item)
         .execute(&st.pool)
         .await?;
+    carry_photo(&st.pool, idea, item).await?;
     Ok(item)
+}
+
+/// A placed idea's photo becomes its plan's, unless the plan has one.
+async fn carry_photo(pool: &PgPool, idea: Uuid, item: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE items SET image = d.image FROM ideas d \
+         WHERE d.id = $1 AND items.id = $2 AND items.image IS NULL AND d.image IS NOT NULL",
+    )
+    .bind(idea)
+    .bind(item)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// An idea a draft put on a day, once that plan is accepted.
@@ -322,7 +323,7 @@ pub async fn mark_placed(pool: &PgPool, trip: Uuid, idea: Uuid, item: Uuid) -> R
     .bind(item)
     .execute(pool)
     .await?;
-    Ok(())
+    carry_photo(pool, idea, item).await
 }
 
 /// A proposal as the trip page shows it.

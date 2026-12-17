@@ -66,10 +66,12 @@ not a v1 export at all is refused.
 
 ## What does not come across
 
-- **Pictures.** v1 cover and event images are not copied. Every stop
-  looks its cover up again (Wikipedia, Wikimedia Commons, Pexels with a
-  key); upload your own with **Change the photo** (or **Add a photo**)
-  on the stop. The report counts
+- **Pictures.** v1 cover and event images are not copied. After the
+  import, every stop looks its cover up again in the background
+  (Wikipedia, Wikimedia Commons, Pexels with a key), and activities at a
+  known place get that place's photo; upload or pick your own with
+  **Change the photo** (or **Add a photo**) on the stop or in the plan's
+  sheet. The report counts
   what was left behind.
 - **Flight tracking** (`trackFlight`): counted in the report, dropped.
 - **Accounts, share links and API tokens.** People get an invite from the new server;

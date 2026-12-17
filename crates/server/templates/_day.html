@@ -49,6 +49,11 @@
         {% if !r.notes.is_empty() %}<p class="item-notes">{{ r.notes }}</p>{% endif %}
         {% if !r.chips.is_empty() || r.optional %}<p class="chips">{% if r.optional %}<span class="chip chip-maybe">maybe</span>{% endif %}{% for c in r.chips %}<span class="chip{% if c.private %} chip-private{% endif %}">{% call icons::icon(c.icon) %}{% endcall %}{{ c.text }}</span>{% endfor %}</p>{% endif %}
       </div>
+      {% if let Some(p) = r.photo %}
+      <button type="button" class="item-photo{% if !t.editable %} item-photo-large{% endif %}"{% call covers::view(p, r.title) %}{% endcall %} aria-label="View the photo of {{ r.title }}">
+        <img src="{{ p.base }}/{{ p.image }}/640" alt="" loading="lazy" decoding="async">
+      </button>
+      {% endif %}
     </li>
     {% endfor %}
   </ol>

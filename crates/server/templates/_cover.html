@@ -1,8 +1,33 @@
-{#- A cover photo behind a hero or banner, with its credit. Decorative: the
-    heading next to it names the place. -#}
+{%- import "_icons.html" as icons -%}
+{#- A cover photo behind a hero or banner. Decorative: the heading next to
+    it names the place. No credit on the page: it waits behind the photo
+    viewer's (i) (AGENTS.md, "Photo viewer"). -#}
 {%- macro cover(c, sizes) -%}
 <img class="cover" src="{{ c.base }}/{{ c.image }}/1280" srcset="{{ c.base }}/{{ c.image }}/640 640w, {{ c.base }}/{{ c.image }}/1280 1280w, {{ c.base }}/{{ c.image }}/1920 1920w" sizes="{{ sizes }}" alt="" decoding="async">
-{%- if !c.credit.is_empty() -%}
-<p class="cover-credit">{% if c.source_url.is_empty() %}{{ c.credit }}{% else %}<a href="{{ c.source_url }}" rel="noopener noreferrer" target="_blank">{{ c.credit }}</a>{% endif %}</p>
-{%- endif -%}
+{%- endmacro -%}
+
+{#- What the photo viewer (app.js) shows for an element: the picture, its
+    name, and the credit it keeps hidden until asked. -#}
+{%- macro view(c, label) -%}
+ data-view="{{ c.base }}/{{ c.image }}" data-view-label="{{ label }}" data-view-credit="{{ c.credit }}" data-view-source="{{ c.source_url }}"
+{%- endmacro -%}
+
+{#- The photo viewer: one native dialog per page, filled by app.js. -#}
+{%- macro viewer() -%}
+<dialog id="photo-viewer" class="photo-viewer" aria-label="Photo">
+  <figure class="photo-viewer-figure">
+    <img class="photo-viewer-image" alt="">
+    <figcaption class="photo-viewer-caption">
+      <span class="photo-viewer-label"></span>
+      <span class="photo-viewer-count"></span>
+      <span id="photo-viewer-credit" class="photo-viewer-credit" hidden><span class="photo-viewer-credit-text"></span> <a class="photo-viewer-source" rel="noopener noreferrer" target="_blank">Source</a></span>
+    </figcaption>
+  </figure>
+  <div class="photo-viewer-tools">
+    <button type="button" class="icon-button photo-viewer-info" data-viewer="info" aria-label="Photo credit" title="Photo credit" aria-expanded="false" aria-controls="photo-viewer-credit">{% call icons::icon("info") %}{% endcall %}</button>
+    <button type="button" class="icon-button" data-viewer="close" aria-label="Close" title="Close">{% call icons::icon("close") %}{% endcall %}</button>
+  </div>
+  <button type="button" class="icon-button photo-viewer-nav photo-viewer-prev" data-viewer="prev" aria-label="Previous photo" title="Previous photo">{% call icons::icon("back") %}{% endcall %}</button>
+  <button type="button" class="icon-button photo-viewer-nav photo-viewer-next" data-viewer="next" aria-label="Next photo" title="Next photo">{% call icons::icon("arrow") %}{% endcall %}</button>
+</dialog>
 {%- endmacro -%}

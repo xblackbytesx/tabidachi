@@ -277,6 +277,7 @@ fn about(trip: &Trip, focus: Focus) -> Option<(String, Vec<String>)> {
             vec![
                 "Look over the trip: anything missing, or a day that is too full?".into(),
                 "Day trip ideas from the places where I stay".into(),
+                "Find photos for the stops and plans without one".into(),
             ],
         ),
         Focus::Route => {
@@ -531,7 +532,10 @@ pub async fn ask_sheet(
     agent: Option<Uuid>,
     run: Option<Uuid>,
 ) -> Result<Option<AskSheet>, Error> {
-    let Some((about, presets)) = about(trip, focus) else { return Ok(None) };
+    let Some((about, mut presets)) = about(trip, focus) else { return Ok(None) };
+    if st.photos.is_none() {
+        presets.retain(|p| !p.starts_with("Find photos"));
+    }
     run::settle(st, trip.id).await?;
     let list = agents::list(&st.pool, user.account.id).await?;
     let chosen: Option<&Agent> = agent.and_then(|a| list.iter().find(|x| x.id == a)).or(list.first());
@@ -554,7 +558,11 @@ pub async fn ask_sheet(
         _ => None,
     };
     let shown = run_view.as_ref().map(|r| r.id);
-    let waiting = bars(trip, &crate::desk::ideas::pending(&st.pool, trip.id).await?);
+    let waiting = bars(
+        trip,
+        &crate::desk::ideas::pending(&st.pool, trip.id).await?,
+        crate::photos::picks(&st.pool, trip.id).await?,
+    );
     let ideas = match focus {
         Focus::Stop(s) => super::trip::stop_ideas(st, user.account.id, trip.id, s).await?,
         _ => Vec::new(),
@@ -1023,6 +1031,30 @@ pub struct ProposalBar {
     pub refused: Vec<String>,
     /// A draft's wanted ideas it did not place: "Title: why".
     pub left_out: Vec<String>,
+    /// An agent's photo for something that has one (Photos plan): this
+    /// bar is that offer, not a proposal.
+    pub photo: Option<PhotoOffer>,
+}
+
+pub struct PhotoOffer {
+    pub image: Uuid,
+    pub name: String,
+    pub item: bool,
+}
+
+impl ProposalBar {
+    fn of_pick(p: crate::photos::Pick) -> Self {
+        ProposalBar {
+            id: p.id,
+            agent: p.agent,
+            summary: String::new(),
+            open: 1,
+            route: 0,
+            refused: Vec::new(),
+            left_out: Vec::new(),
+            photo: Some(PhotoOffer { image: p.image, name: p.name, item: p.item }),
+        }
+    }
 }
 
 /// What the agent desk adds to the editor's view of a trip.
@@ -1030,6 +1062,7 @@ pub struct ProposalBar {
 pub struct Overlay {
     cards: Vec<crate::desk::ideas::Card>,
     proposals: Vec<crate::desk::ideas::Proposal>,
+    picks: Vec<crate::photos::Pick>,
     /// Places of the cards and plans: label, latitude, longitude.
     places: HashMap<Uuid, (String, f64, f64)>,
     /// Unselected options in the trip's kept v1 file, not yet offered.
@@ -1054,8 +1087,9 @@ const NEARBY_KM: f64 = 30.0;
 
 /// The proposals with changes left, summed up: what the column's "Waiting
 /// for you" shows.
-pub fn bars(trip: &Trip, ps: &[crate::desk::ideas::Proposal]) -> Vec<ProposalBar> {
-    ps.iter()
+pub fn bars(trip: &Trip, ps: &[crate::desk::ideas::Proposal], picks: Vec<crate::photos::Pick>) -> Vec<ProposalBar> {
+    let mut out: Vec<ProposalBar> = ps
+        .iter()
         .filter_map(|p| {
             let open: Vec<_> =
                 p.changes.iter().enumerate().filter(|(n, _)| !p.accepted.contains(&(*n as i32))).map(|x| x.1).collect();
@@ -1074,9 +1108,12 @@ pub fn bars(trip: &Trip, ps: &[crate::desk::ideas::Proposal]) -> Vec<ProposalBar
                 route,
                 refused: p.refused.iter().map(|(_, r)| r.clone()).collect(),
                 left_out: p.left_out.iter().map(|(t, r)| format!("{t}: {r}")).collect(),
+                photo: None,
             })
         })
-        .collect()
+        .collect();
+    out.extend(picks.into_iter().map(ProposalBar::of_pick));
+    out
 }
 
 pub async fn overlay(st: &AppState, t: &Trip) -> Result<Overlay, sqlx::Error> {
@@ -1097,6 +1134,7 @@ pub async fn overlay(st: &AppState, t: &Trip) -> Result<Overlay, sqlx::Error> {
         placed,
         cards,
         proposals: crate::desk::ideas::pending(&st.pool, trip).await?,
+        picks: crate::photos::picks(&st.pool, trip).await?,
         v1_options: crate::desk::ideas::v1_options(st, t).await?.map_or(0, |(_, o)| o.len()),
         places: places
             .into_iter()
@@ -1362,7 +1400,7 @@ pub fn apply(t: &mut super::tripview::TripView, trip: &Trip, o: &Overlay) {
             ghosts.entry(day).or_default().push(g);
         }
     }
-    t.proposals = bars(trip, &o.proposals);
+    t.proposals = bars(trip, &o.proposals, o.picks.clone());
     for d in t.stops.iter_mut().flat_map(|s| s.days.iter_mut()).chain(t.home.iter_mut()) {
         if let Some(g) = ghosts.remove(&d.id) {
             d.ghosts = g;
@@ -1749,6 +1787,29 @@ pub async fn v1_options(
         (true, n) => format!("{n} options are with their stops' ideas; their notes stay until you remove them."),
     };
     super::trip::after_desk(&st, &headers, user.account.id, id, msg, None, String::new()).await
+}
+
+#[derive(Deserialize)]
+pub struct PickForm {
+    /// "use" or "keep".
+    choice: String,
+}
+
+/// An agent's photo for something that has one: use it, or keep yours.
+pub async fn decide_pick(
+    State(st): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    Path((id, pid)): Path<(Uuid, Uuid)>,
+    Form(f): Form<PickForm>,
+) -> Page {
+    let use_it = f.choice == "use";
+    let found = crate::photos::decide(&st.pool, &st.data_dir, user.account.id, id, pid, use_it).await?;
+    if !found {
+        return Err(Error::NotFound);
+    }
+    let flash = if use_it { "Using the new photo." } else { "Kept your photo." };
+    super::trip::after_desk(&st, &headers, user.account.id, id, flash.into(), None, String::new()).await
 }
 
 pub async fn dismiss_proposal(

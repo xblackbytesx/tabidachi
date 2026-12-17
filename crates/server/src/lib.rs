@@ -15,6 +15,7 @@ pub mod geo;
 pub mod images;
 pub mod limits;
 pub mod maps;
+pub mod photos;
 pub mod shares;
 pub mod trips;
 pub mod users;
@@ -53,7 +54,9 @@ pub struct AppState {
     /// Covers live here, under `images/`.
     pub data_dir: std::path::PathBuf,
     /// Cover photo search; None when the operator turned it off.
-    pub covers: Option<Arc<covers::Covers>>,
+    /// Photo lookups (the finder and its background queue); None when
+    /// cover search is off.
+    pub photos: Option<Arc<photos::Photos>>,
     /// Static maps; None when the operator turned them off.
     pub maps: Option<Arc<maps::Maps>>,
     /// Agents: the client, the running asks, the tools' sources.
@@ -72,7 +75,7 @@ impl AppState {
             secrets: Arc::new(crypto::Secrets::new(secret_key)),
             geo: None,
             data_dir: "/data".into(),
-            covers: None,
+            photos: None,
             maps: None,
             desk: Arc::new(desk::Desk::new(desk::Sources::default()).expect("http client")),
         }

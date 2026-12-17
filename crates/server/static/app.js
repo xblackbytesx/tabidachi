@@ -334,4 +334,103 @@
   }
   document.addEventListener("DOMContentLoaded", function () { follow(document); });
   document.addEventListener("htmx:load", function (e) { follow(e.target); });
+
+  // The photo viewer (AGENTS.md, "Photo viewer"): banners, the trip's
+  // cover and plan photos open in one native dialog, stepping through
+  // every photo on the page in order (the trip's cover is its first stop's,
+  // so repeats are shown once). The credit stays hidden behind (i).
+  var viewing = [];
+  var at = 0;
+  function photos() {
+    var seen = {};
+    var out = [];
+    var els = document.querySelectorAll("#main [data-view]");
+    for (var i = 0; i < els.length; i++) {
+      var src = els[i].getAttribute("data-view");
+      if (!src || seen[src]) continue;
+      seen[src] = true;
+      out.push(els[i]);
+    }
+    return out;
+  }
+  function show(n) {
+    var box = document.getElementById("photo-viewer");
+    if (!box || !viewing.length) return;
+    at = (n + viewing.length) % viewing.length;
+    var el = viewing[at];
+    var base = el.getAttribute("data-view");
+    var label = el.getAttribute("data-view-label") || "";
+    var img = box.querySelector(".photo-viewer-image");
+    img.src = base + "/1920";
+    img.srcset = base + "/1280 1280w, " + base + "/1920 1920w";
+    img.sizes = "100vw";
+    img.alt = label ? "Photo of " + label : "Photo";
+    box.querySelector(".photo-viewer-label").textContent = label;
+    box.querySelector(".photo-viewer-count").textContent = viewing.length > 1 ? (at + 1) + " / " + viewing.length : "";
+    var credit = el.getAttribute("data-view-credit") || "";
+    var source = el.getAttribute("data-view-source") || "";
+    var info = box.querySelector("[data-viewer=info]");
+    var line = box.querySelector(".photo-viewer-credit");
+    var link = box.querySelector(".photo-viewer-source");
+    box.querySelector(".photo-viewer-credit-text").textContent = credit;
+    if (/^https:\/\//.test(source)) { link.href = source; link.hidden = false; } else { link.removeAttribute("href"); link.hidden = true; }
+    info.hidden = !credit && link.hidden;
+    line.hidden = true;
+    info.setAttribute("aria-expanded", "false");
+    var navs = box.querySelectorAll(".photo-viewer-nav");
+    for (var i = 0; i < navs.length; i++) navs[i].hidden = viewing.length < 2;
+  }
+  function openViewer(el) {
+    var box = document.getElementById("photo-viewer");
+    if (!box || typeof box.showModal !== "function") return;
+    viewing = photos();
+    var src = el.getAttribute("data-view");
+    var n = 0;
+    for (var i = 0; i < viewing.length; i++) if (viewing[i].getAttribute("data-view") === src) n = i;
+    show(n);
+    if (!box.open) box.showModal();
+  }
+  var INTERACTIVE = "a, button, form, input, select, textarea, label, summary, details, dialog";
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var box = t.closest("#photo-viewer");
+    if (box) {
+      var act = t.closest("[data-viewer]");
+      var what = act && act.getAttribute("data-viewer");
+      if (what === "close" || t === box) box.close();
+      else if (what === "prev") show(at - 1);
+      else if (what === "next") show(at + 1);
+      else if (what === "info") {
+        var line = box.querySelector(".photo-viewer-credit");
+        line.hidden = !line.hidden;
+        act.setAttribute("aria-expanded", line.hidden ? "false" : "true");
+      }
+      return;
+    }
+    var host = t.closest("[data-view]");
+    if (!host) return;
+    // A plan photo, or a banner's own button: open. A banner elsewhere:
+    // only where nothing else takes the click, and not after selecting text.
+    var direct = t.closest("button[data-view], [data-view-open]");
+    if (!direct && (t.closest(INTERACTIVE) || String(window.getSelection && window.getSelection()).length)) return;
+    e.preventDefault();
+    openViewer(host);
+  });
+  document.addEventListener("keydown", function (e) {
+    var box = document.getElementById("photo-viewer");
+    if (!box || !box.open) return;
+    if (e.key === "ArrowLeft") { show(at - 1); e.preventDefault(); }
+    if (e.key === "ArrowRight") { show(at + 1); e.preventDefault(); }
+  });
+  var swipeX = null;
+  document.addEventListener("touchstart", function (e) {
+    swipeX = e.target.closest && e.target.closest("#photo-viewer") && e.touches.length === 1 ? e.touches[0].clientX : null;
+  }, { passive: true });
+  document.addEventListener("touchend", function (e) {
+    if (swipeX === null || !e.changedTouches.length) return;
+    var dx = e.changedTouches[0].clientX - swipeX;
+    swipeX = null;
+    if (Math.abs(dx) > 50 && viewing.length > 1) show(dx < 0 ? at + 1 : at - 1);
+  });
 })();

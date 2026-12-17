@@ -74,9 +74,10 @@ def context(browser, width=WIDTH, height=HEIGHT, scheme="dark", mobile=False):
     return ctx, page
 
 
-def post(ctx, path, form=None, multipart=None, tries=1):
+def post(ctx, path, form=None, multipart=None, tries=1, htmx=False):
+    headers = {"Origin": URL, **({"HX-Request": "true"} if htmx else {})}
     for n in range(tries):
-        r = ctx.request.post(URL + path, headers={"Origin": URL}, form=form, multipart=multipart, max_redirects=0)
+        r = ctx.request.post(URL + path, headers=headers, form=form, multipart=multipart, max_redirects=0)
         if r.status < 400:
             return r
         if n + 1 < tries:
@@ -109,8 +110,18 @@ def seed():
         doc = ctx.request.get(f"{URL}/trips/{trip}/export").json()
         stops = {s["name"]: s["id"] for s in doc["stops"]}
         for name, q in COVERS.items():
-            # Wikimedia answers a burst with 429: one photo at a time, retried.
-            post(ctx, f"/trips/{trip}/stops/{stops[name]}/cover/find", form={"q": q, "skip": "0"}, tries=4)
+            # The picker's first candidate for each stop. Wikimedia answers a
+            # burst with 429: one search at a time, retried until it offers some.
+            cover = f"/trips/{trip}/stops/{stops[name]}/cover"
+            for n in range(4):
+                found = re.search(r'name="pick" value="([0-9a-f]{32})"',
+                                  post(ctx, f"{cover}/find", form={"q": q}, htmx=True).text())
+                if found:
+                    post(ctx, f"{cover}/pick", form={"pick": found.group(1)}, htmx=True, tries=3)
+                    break
+                time.sleep(20)
+            else:
+                sys.exit(f"no photo found for {name}")
             time.sleep(3)
         winter = import_trip(ctx, HERE / "hokkaido-in-winter.json")
 

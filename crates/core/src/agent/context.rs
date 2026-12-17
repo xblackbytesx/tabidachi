@@ -23,6 +23,9 @@ pub struct Input<'a> {
     pub focus: Focus,
     /// The classes the agent may see.
     pub classes: &'a [Class],
+    /// Stops and plans that have a photo, when the server looks photos up
+    /// (Photos plan): the others are marked "(no photo)". None: no marks.
+    pub photos: Option<&'a std::collections::HashSet<Id>>,
 }
 
 #[derive(Debug, Clone)]
@@ -198,7 +201,8 @@ pub fn build(input: &Input) -> Context {
         if let Some(b) = at {
             prev = Some((b, h(s.id)));
         }
-        let _ = writeln!(t, ": {} night{}{span}{plans}{from}", s.nights, if s.nights == 1 { "" } else { "s" });
+        let bare = if input.photos.is_some_and(|p| !p.contains(&s.id)) { " (no photo)" } else { "" };
+        let _ = writeln!(t, ": {} night{}{span}{plans}{from}{bare}", s.nights, if s.nights == 1 { "" } else { "s" });
         if let Some(stay) = &s.stay {
             let _ = write!(t, "  Stay: {}", quote(&stay.name));
             if let Some(p) = stay.place.and_then(|p| input.places.get(&p)) {
@@ -455,6 +459,9 @@ fn item_line(i: &Item, input: &Input, h: &dyn Fn(Id) -> String) -> String {
     }
     if let Some(p) = i.place.and_then(|p| input.places.get(&p)) {
         s.push_str(&place_text(p, true, &i.title));
+    }
+    if matches!(i.kind, Kind::Activity | Kind::Meal) && input.photos.is_some_and(|p| !p.contains(&i.id)) {
+        s.push_str(" (no photo)");
     }
     if i.kind == Kind::Transit {
         for l in &i.legs {

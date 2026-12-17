@@ -156,6 +156,7 @@ pub async fn save_home(
                 lon,
                 &get("osm_type"),
                 osm_id,
+                &get("wikidata"),
             )
             .await?,
         )

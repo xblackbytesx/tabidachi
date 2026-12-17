@@ -58,7 +58,7 @@ a route from the ones you want.
 <td valign="top">
 
 **An itinerary worth printing**<br>
-Cover photos with their credits, a color per stop, maps of each stop and
+Cover and plan photos that open large, a color per stop, maps of each stop and
 day, times in each stop's own time zone, and a print layout that keeps
 each day whole.
 
@@ -105,8 +105,10 @@ each day whole.
   shows `+1`.
 - Stays with check-in and check-out, journeys with legs (flight, train,
   bus, ferry), and whether each one is booked.
-- Cover photos found for each stop (Wikipedia, Wikimedia Commons,
-  optionally Pexels) or uploaded, credited on the page.
+- Photos for each stop and for plans at a place, found in the background
+  (Wikipedia, Wikidata, Wikimedia Commons, optionally Pexels), picked
+  from six candidates, or uploaded, and opened large in a photo viewer
+  (credits behind its (i)).
 - Phrasebooks, a print layout, and a light and a dark theme.
 
 **Planning with an agent**
@@ -137,7 +139,7 @@ each day whole.
 - A strict content security policy: every script, style, photo and map
   tile is served from your own server.
 - The only outside services are place search, cover photos and map tiles
-  (OpenStreetMap, Wikipedia and Wikimedia Commons by default, each one
+  (OpenStreetMap, Wikipedia, Wikidata and Wikimedia Commons by default, each one
   replaceable or switched off) and the agents you add. The deploy guide
   lists exactly what each one is sent.
 
@@ -192,7 +194,7 @@ nights through Tokyo, Hakone, Kyoto and Osaka, and a Hokkaido trip that is
 still a brief. The agent in them is a stand-in with canned answers. The
 hotels, sights and trains are real places, but every booking is invented.
 Cover photos come from Wikimedia Commons under their own licenses, each
-credited on the picture, and maps are © OpenStreetMap contributors.
+credited in the photo viewer, and maps are © OpenStreetMap contributors.
 
 ## License
 

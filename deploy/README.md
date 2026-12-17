@@ -34,9 +34,9 @@ filesystem and refuses to start when `/data` is not writable.
 | `TABIDACHI_BEHIND_PROXY` | no | `true` behind Traefik: login throttling uses the client address Traefik adds to `X-Forwarded-For`. Default off (the header is ignored) |
 | `TABIDACHI_BIND` | no | Listen address, default `0.0.0.0:8080` |
 | `TABIDACHI_COOKIE_SECURE` | no | `false` only for plain-http LAN use (default on) |
-| `TABIDACHI_DATA_DIR` | no | Where cover pictures are stored, default `/data` |
+| `TABIDACHI_DATA_DIR` | no | Where pictures (covers, plan photos) are stored, default `/data` |
 | `TABIDACHI_NOMINATIM_URL` | no | Place search. Default `https://nominatim.openstreetmap.org` (public, at most one search a second); your own Nominatim's address, or empty to turn place search off |
-| `TABIDACHI_COVER_SEARCH` | no | `false` stops looking up cover photos (new stops get none; uploads still work). Default on: Wikipedia's lead photo for the place, then Wikimedia Commons |
+| `TABIDACHI_COVER_SEARCH` | no | `false` stops looking up photos (stops and plans get none, the picker only uploads, agents get no photo tool). Default on: Wikipedia's lead photo for the place, then Wikimedia Commons; a plan's photo from Wikidata or Wikipedia only |
 | `TABIDACHI_PEXELS_KEY` | no | A Pexels API key adds Pexels as a cover source |
 | `TABIDACHI_TILE_URL` | no | Map tiles for the stop and day maps. Default `https://tile.openstreetmap.org`; your own tile server's address, or empty to turn maps off |
 | `TABIDACHI_OVERPASS_URL` | no | The agents' `places_near` tool. Default `https://overpass-api.de/api/interpreter`; your own Overpass, or empty to turn the tool off |
@@ -53,9 +53,13 @@ openssl rand -base64 32
 Losing or changing it makes every sealed value unreadable.
 
 What leaves the server: a place search sends the words you typed (and,
-for a plan, the area of its stop) to Nominatim; a cover lookup sends the
-stop's name to Wikipedia and Wikimedia Commons (and Pexels with a key), then downloads
-the picture; a map fetches the tiles around its places (cached 30 days
+for a plan, the area of its stop) to Nominatim; a photo lookup sends a
+stop's or place's name, a plan's title or the words a person or agent
+searched for to Wikipedia and Wikimedia Commons (and Pexels with a key),
+and a place's Wikidata id to Wikidata, then downloads the picture.
+Lookups wait their turn in one queue, a second apart, so check
+`docker logs tabidachi-app 2>&1 | grep -iE "wikipedia|wikimedia|wikidata|photo"`
+when photos do not appear. A map fetches the tiles around its places (cached 30 days
 in `data/tiles`). Nothing else about a trip, and nothing about people.
 
 Agents (Settings, Agents) are each person's own: the server sends their
